@@ -84,12 +84,16 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Pratinjau e-KTP Teknisi',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+                  Expanded(
+                    child: Text(
+                      'Pratinjau e-KTP Teknisi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -170,7 +174,12 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
           children: const [
             Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
             SizedBox(width: 10),
-            Text('Verifikasi OTP Berhasil! Mengirim berkas...'),
+            Expanded(
+              child: Text(
+                'Verifikasi OTP Berhasil! Mengirim berkas...',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         backgroundColor: AppColors.success,
@@ -214,6 +223,8 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
             const SizedBox(height: 2),
             Text(
               'Langkah 2 dari 2: Verifikasi & OTP',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
@@ -231,6 +242,8 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
         ),
       ),
       body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Column(
           children: [
@@ -283,11 +296,15 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    'Kirim Pendaftaran & Verifikasi',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      'Kirim Pendaftaran & Verifikasi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -837,14 +854,19 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Sertifikat Keahlian BNSP / HVAC',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  'Sertifikat Keahlian BNSP / HVAC',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(

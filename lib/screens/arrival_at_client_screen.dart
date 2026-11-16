@@ -257,14 +257,19 @@ class ArrivalAtClientScreen extends StatelessWidget {
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(
-                                      'Teknisi Telah Tiba di Lokasi',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
+                                    Expanded(
+                                      child: Text(
+                                        'Teknisi Telah Tiba di Lokasi',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                        ),
                                       ),
                                     ),
+                                    const SizedBox(width: 6),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 7,
@@ -406,11 +411,15 @@ class ArrivalAtClientScreen extends StatelessWidget {
                           );
                         },
                         icon: const Icon(Icons.assignment_turned_in_rounded, size: 18),
-                        label: Text(
-                          'Mulai Pemeriksaan Awal (Pre-Check)',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                        label: Flexible(
+                          child: Text(
+                            'Mulai Pemeriksaan Awal (Pre-Check)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                         style: ElevatedButton.styleFrom(

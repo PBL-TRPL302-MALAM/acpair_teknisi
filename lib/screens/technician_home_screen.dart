@@ -354,11 +354,17 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           children: const [
             Icon(Icons.check_circle, color: Colors.white, size: 20),
             SizedBox(width: 10),
-            Text('Selamat! Servis selesai & komisi ditambahkan ke dompet.'),
+            Expanded(
+              child: Text(
+                'Selamat! Servis selesai & komisi ditambahkan ke dompet.',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         backgroundColor: AppColors.success,
         behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
       ),
     );
   }
@@ -376,6 +382,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           backgroundColor: const Color(0xFFF8FAFC),
           body: SafeArea(
             child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,38 +479,42 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             ),
           ],
         ),
-        const SizedBox(width: 12),
-        // Name, Rating, & Status Pill
+        const SizedBox(width: 10),
+        // Name, Rating, & Status Pill (Safe & Responsive)
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 'Halo, ${_orderState.technician.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.plusJakartaSans(
-                  fontSize: 16,
+                  fontSize: 15.5,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
               ),
               const SizedBox(height: 3),
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(
                     Icons.star_rounded,
-                    size: 16,
+                    size: 15,
                     color: Color(0xFFF59E0B),
                   ),
                   const SizedBox(width: 3),
                   Text(
                     '${_orderState.technician.rating} (${_orderState.technician.reviewsCount})',
                     style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textPrimary,
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   Container(
                     width: 3,
                     height: 3,
@@ -512,35 +523,41 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  // Status Pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: isOnline ? AppColors.badgeGreenBg : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: isOnline ? AppColors.success : const Color(0xFF94A3B8),
-                            shape: BoxShape.circle,
+                  const SizedBox(width: 5),
+                  // Compact Status Pill with Ellipsis
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isOnline ? AppColors.badgeGreenBg : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: isOnline ? AppColors.success : const Color(0xFF94A3B8),
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isOnline ? 'Status: Aktif' : 'Status: Tidak Aktif / Istirahat',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: isOnline ? AppColors.badgeGreenText : AppColors.textSecondary,
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              isOnline ? 'Aktif' : 'Istirahat',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: isOnline ? AppColors.badgeGreenText : AppColors.textSecondary,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -548,20 +565,26 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             ],
           ),
         ),
-        // Toggle Switch
-        Transform.scale(
-          scale: 0.85,
-          child: Switch(
-            value: isOnline,
-            activeThumbColor: Colors.white,
-            activeTrackColor: AppColors.success,
-            inactiveThumbColor: Colors.white,
-            inactiveTrackColor: const Color(0xFFCBD5E1),
-            onChanged: (val) {
-              _orderState.toggleOnline(val);
-            },
+        const SizedBox(width: 6),
+        // Toggle Switch (Compact & Zero Margin Overflow)
+        SizedBox(
+          height: 28,
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: Switch(
+              value: isOnline,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              activeThumbColor: Colors.white,
+              activeTrackColor: AppColors.success,
+              inactiveThumbColor: Colors.white,
+              inactiveTrackColor: const Color(0xFFCBD5E1),
+              onChanged: (val) {
+                _orderState.toggleOnline(val);
+              },
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         // Notification bell with red dot
         GestureDetector(
           onTap: () {
@@ -742,6 +765,8 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     const SizedBox(height: 2),
                     Text(
                       'Sedang Dikerjakan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
@@ -825,50 +850,57 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Text(
-                  'Pesanan Berjalan',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // Pulsing dot indicator
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE0F2FE),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFBAE6FD)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                        ),
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Pesanan Berjalan',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Menuju Lokasi',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  // Pulsing dot indicator
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0F2FE),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFBAE6FD)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: AppColors.primary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Menuju Lokasi',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             GestureDetector(
               onTap: () {
                 Navigator.push(
@@ -978,7 +1010,11 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                             ),
                             onPressed: () {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Menghubungi customer...')),
+                                const SnackBar(
+                                  content: Text('Menghubungi customer...'),
+                                  behavior: SnackBarBehavior.floating,
+                                  margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
+                                ),
                               );
                             },
                           ),
@@ -1017,34 +1053,42 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.badgeRedBg,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.access_time_filled_rounded,
-                                size: 12,
-                                color: AppColors.badgeRedText,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Sisa Waktu: 25 Menit',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.badgeRedBg,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.access_time_filled_rounded,
+                                  size: 12,
                                   color: AppColors.badgeRedText,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    'Sisa Waktu: 25 Menit',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.badgeRedText,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           order.price,
                           style: GoogleFonts.plusJakartaSans(
@@ -1187,6 +1231,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                   const SnackBar(
                     content: Text('Simulasi: Pesanan baru masuk kembali siap diuji.'),
                     behavior: SnackBarBehavior.floating,
+                    margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
                   ),
                 );
               },
@@ -1342,7 +1387,11 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                         ),
                         onPressed: () {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Menghubungi Ibu Ratna Dewi...')),
+                            const SnackBar(
+                              content: Text('Menghubungi Ibu Ratna Dewi...'),
+                              behavior: SnackBarBehavior.floating,
+                              margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
+                            ),
                           );
                         },
                       ),
@@ -1795,12 +1844,17 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                   color: AppColors.textMuted,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Pesanan langsung hanya dikirimkan kepada teknisi aktif',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textMuted,
+                Flexible(
+                  child: Text(
+                    'Pesanan langsung hanya dikirimkan kepada teknisi aktif',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textMuted,
+                    ),
                   ),
                 ),
               ],
@@ -1887,42 +1941,47 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           top: BorderSide(color: AppColors.border, width: 1),
         ),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          // Tab 1: Beranda
-          _buildNavItem(
-            icon: Icons.home_rounded,
-            label: 'Beranda',
-            isSelected: _currentNavIndex == 0,
-            onTap: () => setState(() => _currentNavIndex = 0),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              // Tab 1: Beranda
+              _buildNavItem(
+                icon: Icons.home_rounded,
+                label: 'Beranda',
+                isSelected: _currentNavIndex == 0,
+                onTap: () => setState(() => _currentNavIndex = 0),
+              ),
+              // Tab 2: Aktivitas
+              _buildNavItem(
+                icon: Icons.assignment_outlined,
+                label: 'Aktivitas',
+                isSelected: _currentNavIndex == 1,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const WorkActivityScreen()),
+                  );
+                },
+              ),
+              // Tab 3: Profil
+              _buildNavItem(
+                icon: Icons.person_outline_rounded,
+                label: 'Profil',
+                isSelected: _currentNavIndex == 2,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const TechnicianProfileScreen()),
+                  );
+                },
+              ),
+            ],
           ),
-          // Tab 2: Aktivitas
-          _buildNavItem(
-            icon: Icons.assignment_outlined,
-            label: 'Aktivitas',
-            isSelected: _currentNavIndex == 1,
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const WorkActivityScreen()),
-              );
-            },
-          ),
-          // Tab 3: Profil
-          _buildNavItem(
-            icon: Icons.person_outline_rounded,
-            label: 'Profil',
-            isSelected: _currentNavIndex == 2,
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const TechnicianProfileScreen()),
-              );
-            },
-          ),
-        ],
+        ),
       ),
     );
   }

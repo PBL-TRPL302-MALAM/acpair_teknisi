@@ -112,6 +112,8 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
         ),
       ),
       body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Column(
           children: [
@@ -187,11 +189,15 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
                   child: ElevatedButton.icon(
                     onPressed: _finishService,
                     icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                    label: Text(
-                      'Tandai Servis Selesai',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                    label: Flexible(
+                      child: Text(
+                        'Tandai Servis Selesai',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
@@ -299,16 +305,20 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
                 color: AppColors.primary,
               ),
               const SizedBox(width: 8),
-              Text(
-                'Layanan Utama\n(Wajib Dikerjakan)',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                  height: 1.2,
+              Expanded(
+                child: Text(
+                  'Layanan Utama\n(Wajib Dikerjakan)',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    height: 1.2,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
@@ -669,7 +679,10 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
                   ),
                   const SizedBox(height: 10),
                   // Status switcher simulation
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
                       Text(
                         'Status alur: ',
@@ -704,7 +717,6 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
                       InkWell(
                         onTap: () => setState(() => _findingStatus = 'ditolak'),
                         child: Container(

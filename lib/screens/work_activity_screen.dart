@@ -263,12 +263,17 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                   ),
                 ),
               ),
-              const Spacer(),
-              Text(
-                'Butuh Konfirmasi Segera',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Butuh Konfirmasi Segera',
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -511,6 +516,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                                         'Pesanan dari ${order.customerName} ditolak.',
                                       ),
                                       behavior: SnackBarBehavior.floating,
+                                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
                                     ),
                                   );
                                 },
@@ -546,6 +552,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                                       ),
                                       backgroundColor: AppColors.success,
                                       behavior: SnackBarBehavior.floating,
+                                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
                                     ),
                                   );
                                 },
@@ -658,11 +665,15 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
               const Icon(Icons.ac_unit_rounded,
                   size: 14, color: AppColors.textSecondary),
               const SizedBox(width: 6),
-              Text(
-                'Cuci AC Standar 1 Unit + Flaring Pipa',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
+              Expanded(
+                child: Text(
+                  'Cuci AC Standar 1 Unit + Flaring Pipa',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -674,12 +685,16 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
               const Icon(Icons.location_on_outlined,
                   size: 14, color: Color(0xFF047857)),
               const SizedBox(width: 6),
-              Text(
-                'Jl. Melati Indah No. 12 (Di Lokasi)',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF047857),
+              Expanded(
+                child: Text(
+                  'Jl. Melati Indah No. 12 (Di Lokasi)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF047857),
+                  ),
                 ),
               ),
             ],
@@ -692,47 +707,55 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tagihan Berjalan',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 10.5,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Text(
-                        'Rp 225.000',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tagihan Berjalan',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10.5,
+                        color: AppColors.textSecondary,
                       ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFDCFCE7),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          'Temuan Disetujui',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF047857),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Rp 225.000',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDCFCE7),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            'Temuan Disetujui',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF047857),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               ElevatedButton.icon(
                 onPressed: () {
                   Navigator.push(
@@ -743,11 +766,11 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                   );
                 },
                 iconAlignment: IconAlignment.end,
-                icon: const Icon(Icons.arrow_forward_rounded, size: 15),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 14),
                 label: Text(
                   'Buka Pengerjaan',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -755,6 +778,10 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
                   elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -836,11 +863,15 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
               const Icon(Icons.build_circle_outlined,
                   size: 14, color: AppColors.textSecondary),
               const SizedBox(width: 6),
-              Text(
-                'Perbaikan AC Bocor (1 Unit Inverter)',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
+              Expanded(
+                child: Text(
+                  'Perbaikan AC Bocor (1 Unit Inverter)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -852,11 +883,15 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
               const Icon(Icons.access_time_rounded,
                   size: 14, color: AppColors.textSecondary),
               const SizedBox(width: 6),
-              Text(
-                'Jadwal: 14:00 WIB • Estimasi: Rp 220.000',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11.5,
-                  color: AppColors.textSecondary,
+              Expanded(
+                child: Text(
+                  'Jadwal: 14:00 WIB • Estimasi: Rp 220.000',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -869,20 +904,27 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.navigation_outlined,
-                      size: 14, color: AppColors.textSecondary),
-                  const SizedBox(width: 4),
-                  Text(
-                    '3.4 km dari lokasi saat ini',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      color: AppColors.textSecondary,
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.navigation_outlined,
+                        size: 14, color: AppColors.textSecondary),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '3.4 km dari lokasi saat ini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: () {
                   Navigator.push(
@@ -904,6 +946,10 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                   foregroundColor: AppColors.primary,
                   side: const BorderSide(color: Color(0xFFBAE6FD)),
                   backgroundColor: const Color(0xFFF0F9FF),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -1003,14 +1049,19 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Penggantian Kapasitor Fan Outdoor',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                    Expanded(
+                      child: Text(
+                        'Penggantian Kapasitor Fan Outdoor',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       'Rp 120.000',
                       style: GoogleFonts.plusJakartaSans(
@@ -1032,20 +1083,27 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.hourglass_bottom_rounded,
-                      size: 14, color: Color(0xFFD97706)),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Menunggu respon di aplikasi pelanggan',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      color: AppColors.textSecondary,
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.hourglass_bottom_rounded,
+                        size: 14, color: Color(0xFFD97706)),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Menunggu respon di aplikasi pelanggan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               OutlinedButton(
                 onPressed: () {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -1053,6 +1111,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                       content: Text(
                           'Menunggu konfirmasi biaya tambahan dari Sdr. Kevin Pratama.'),
                       behavior: SnackBarBehavior.floating,
+                      margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
                     ),
                   );
                 },
@@ -1060,8 +1119,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                   foregroundColor: AppColors.textPrimary,
                   side: const BorderSide(color: AppColors.border),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-                  minimumSize: const Size(60, 32),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -1581,6 +1641,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                         SnackBar(
                           content: Text('Membuka invoice $orderId...'),
                           behavior: SnackBarBehavior.floating,
+                          margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
                         ),
                       );
                     },
@@ -1612,6 +1673,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                         SnackBar(
                           content: Text('Detail lengkap pekerjaan $orderId'),
                           behavior: SnackBarBehavior.floating,
+                          margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
                         ),
                       );
                     },
@@ -1839,6 +1901,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                     content: Text(
                         'Log pembatalan: Pesanan dibatalkan otomatis oleh pelanggan 2 jam sebelum jadwal.'),
                     behavior: SnackBarBehavior.floating,
+                    margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
                   ),
                 );
               },
@@ -1870,59 +1933,62 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
         color: Colors.white,
         border: Border(top: BorderSide(color: AppColors.border, width: 1)),
       ),
-      child: BottomNavigationBar(
-        currentIndex: 1, // Aktivitas tab
-        onTap: (index) {
-          if (index == 0) {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const TechnicianHomeScreen()),
-            );
-          } else if (index == 2) {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => const TechnicianProfileScreen()),
-            );
-          }
-        },
-        selectedItemColor: AppColors.primary,
-        unselectedItemColor: AppColors.textMuted,
-        backgroundColor: Colors.white,
-        elevation: 0,
-        type: BottomNavigationBarType.fixed,
-        selectedLabelStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-        unselectedLabelStyle: GoogleFonts.plusJakartaSans(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-        ),
-        items: [
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home_rounded),
-            label: 'Beranda',
+      child: SafeArea(
+        top: false,
+        child: BottomNavigationBar(
+          currentIndex: 1, // Aktivitas tab
+          onTap: (index) {
+            if (index == 0) {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const TechnicianHomeScreen()),
+              );
+            } else if (index == 2) {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const TechnicianProfileScreen()),
+              );
+            }
+          },
+          selectedItemColor: AppColors.primary,
+          unselectedItemColor: AppColors.textMuted,
+          backgroundColor: Colors.white,
+          elevation: 0,
+          type: BottomNavigationBarType.fixed,
+          selectedLabelStyle: GoogleFonts.plusJakartaSans(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
           ),
-          BottomNavigationBarItem(
-            icon: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE0F2FE),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Icon(Icons.assignment_rounded,
-                  color: AppColors.primary),
+          unselectedLabelStyle: GoogleFonts.plusJakartaSans(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+          ),
+          items: [
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.home_outlined),
+              activeIcon: Icon(Icons.home_rounded),
+              label: 'Beranda',
             ),
-            label: 'Aktivitas',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline),
-            activeIcon: Icon(Icons.person_rounded),
-            label: 'Profil',
-          ),
-        ],
+            BottomNavigationBarItem(
+              icon: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(Icons.assignment_rounded,
+                    color: AppColors.primary),
+              ),
+              label: 'Aktivitas',
+            ),
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.person_outline),
+              activeIcon: Icon(Icons.person_rounded),
+              label: 'Profil',
+            ),
+          ],
+        ),
       ),
     );
   }
