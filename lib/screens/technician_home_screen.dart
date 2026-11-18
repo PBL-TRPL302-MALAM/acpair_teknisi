@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../theme/app_colors.dart';
 import '../models/order_data.dart';
-import 'order_detail_incoming_screen.dart';
-import 'order_detail_active_screen.dart';
+import '../services/api_service.dart';
+import '../theme/app_colors.dart';
 import 'notification_screen.dart';
-import 'work_activity_screen.dart';
 import 'technician_profile_screen.dart';
+import 'work_activity_screen.dart';
 
 class TechnicianHomeScreen extends StatefulWidget {
   const TechnicianHomeScreen({super.key});
@@ -17,354 +16,207 @@ class TechnicianHomeScreen extends StatefulWidget {
 
 class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   final OrderState _orderState = OrderState();
-  int _currentNavIndex = 0;
+  bool _isLoadingDashboard = true;
+  bool _isUpdatingStatus = false;
+  String? _dashboardError;
+  final Set<int> _processingOrderIds = <int>{};
 
-  void _onAcceptOrder() {
-    _orderState.acceptOrder();
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const OrderDetailActiveScreen()),
+  @override
+  void initState() {
+    super.initState();
+    _initAndLoadDashboard();
+  }
+
+  Future<void> _initAndLoadDashboard() async {
+    await _loadSavedTechnicianSession();
+    await _fetchDashboard(showLoading: true);
+  }
+
+  Future<void> _loadSavedTechnicianSession() async {
+    final session = await ApiService.getSavedSession();
+    if (!mounted || session == null) return;
+
+    final dynamic rawRating = session['rating_rata'];
+    final double ratingRata = rawRating is num
+        ? rawRating.toDouble()
+        : double.tryParse('${rawRating ?? 0}') ?? 0.0;
+
+    _orderState.updateTechnicianSession(
+      id: (session['id'] is int)
+          ? session['id'] as int
+          : int.tryParse('${session['id'] ?? 0}') ?? 0,
+      name: (session['nama'] ?? 'Teknisi').toString(),
+      phone: (session['no_telepon'] ?? '').toString(),
+      statusKetersediaan:
+          (session['status_ketersediaan'] ?? 'offline').toString(),
+      domisiliKota: (session['domisili_kota'] ?? '').toString(),
+      kompetensi: (session['kompetensi'] ?? '').toString(),
+      ratingRata: ratingRata,
     );
   }
 
-  void _showRejectFeedbackDialog() {
-    String selectedReason = 'Jarak terlalu jauh dari lokasi saat ini';
+  Future<void> _fetchDashboard({bool showLoading = false}) async {
+    if (showLoading && mounted) {
+      setState(() {
+        _isLoadingDashboard = true;
+        _dashboardError = null;
+      });
+    }
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final List<String> reasons = [
-              'Jarak terlalu jauh dari lokasi saat ini',
-              'Jadwal servis bentrok dengan pekerjaan lain',
-              'Kendala peralatan / APD servis',
-              'Sedang waktu istirahat / keperluan darurat',
-            ];
+    final int? teknisiId =
+        _orderState.technician.id > 0 ? _orderState.technician.id : null;
+    final result = await ApiService.getDashboard(teknisiId: teknisiId);
 
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(24),
-                  topRight: Radius.circular(24),
-                ),
-              ),
-              child: SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 44,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: AppColors.badgeRedBg,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.cancel_outlined,
-                            color: AppColors.error,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Tolak Pesanan Ini?',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Pesanan Ibu Ratna Dewi (#ORD-98214) akan dialihkan.',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'PILIH ALASAN PENOLAKAN',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textMuted,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ...reasons.map((r) {
-                      final bool isSelected = selectedReason == r;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8.0),
-                        child: InkWell(
-                          onTap: () {
-                            setModalState(() {
-                              selectedReason = r;
-                            });
-                          },
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? const Color(0xFFFEF2F2)
-                                  : const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isSelected
-                                    ? const Color(0xFFF87171)
-                                    : AppColors.border,
-                                width: isSelected ? 1.5 : 1.0,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  isSelected
-                                      ? Icons.radio_button_checked
-                                      : Icons.radio_button_off,
-                                  size: 18,
-                                  color: isSelected
-                                      ? AppColors.error
-                                      : AppColors.textSecondary,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    r,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: isSelected
-                                          ? const Color(0xFF991B1B)
-                                          : AppColors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.textSecondary,
-                              side: const BorderSide(color: AppColors.border),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            child: Text(
-                              'Batal',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _orderState.rejectOrder(reason: selectedReason);
-                              _showRejectSuccessAnimation(selectedReason);
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.error,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            child: Text(
-                              'Konfirmasi Tolak',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    if (!mounted) return;
+
+    if (result.success && result.data != null) {
+      _orderState.applyDashboardData(result.data!);
+      setState(() {
+        _isLoadingDashboard = false;
+        _dashboardError = null;
+      });
+    } else {
+      setState(() {
+        _isLoadingDashboard = false;
+        _dashboardError = result.message;
+      });
+    }
   }
 
-  void _showRejectSuccessAnimation(String reason) {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (dialogCtx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Animated red icon
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0.0, end: 1.0),
-                duration: const Duration(milliseconds: 400),
-                curve: Curves.elasticOut,
-                builder: (context, val, child) {
-                  return Transform.scale(
-                    scale: val,
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: AppColors.badgeRedBg,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.error.withValues(alpha: 0.2),
-                            blurRadius: 16,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.close_rounded,
-                        color: AppColors.error,
-                        size: 38,
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'Pesanan Berhasil Ditolak',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Pesanan dialihkan ke dispatcher pusat untuk diberikan kepada teknisi terdekat lainnya.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w400,
-                  color: AppColors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'Alasan: $reason',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: const Text('Mengerti'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  Future<void> _handleToggleStatus(bool newValue) async {
+    if (_isUpdatingStatus) return;
+
+    int teknisiId = _orderState.technician.id;
+    String? token;
+
+    if (teknisiId <= 0) {
+      final session = await ApiService.getSavedSession();
+      if (session != null) {
+        teknisiId = (session['id'] is int)
+            ? session['id'] as int
+            : int.tryParse('${session['id'] ?? 0}') ?? 0;
+        token = session['token']?.toString();
+      }
+    }
+
+    if (teknisiId <= 0) {
+      if (!mounted) return;
+      _showSnackBar(
+        'Data sesi teknisi tidak ditemukan. Silakan login ulang.',
+        isError: true,
+      );
+      return;
+    }
+
+    setState(() {
+      _isUpdatingStatus = true;
+    });
+
+    try {
+      final String statusPayload = newValue ? 'online' : 'offline';
+      final result = await ApiService.updateStatusKetersediaan(
+        id: teknisiId,
+        statusKetersediaan: statusPayload,
+        token: token,
+      );
+
+      if (!mounted) return;
+
+      if (result.success) {
+        _orderState.toggleOnline(newValue);
+        _showSnackBar(result.message, isError: false);
+        await _fetchDashboard(showLoading: false);
+      } else {
+        _showSnackBar(result.message, isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUpdatingStatus = false;
+        });
+      }
+    }
   }
 
-  void _onCompleteOrder() {
-    _orderState.completeOrder();
+  Future<void> _handleAcceptOrder(OrderModel order) async {
+    if (order.orderId <= 0 || _processingOrderIds.contains(order.orderId)) {
+      return;
+    }
+
+    setState(() {
+      _processingOrderIds.add(order.orderId);
+    });
+
+    try {
+      final result = await ApiService.terimaPesanan(orderId: order.orderId);
+      if (!mounted) return;
+
+      if (result.success) {
+        _showSnackBar(result.message, isError: false);
+        await _fetchDashboard(showLoading: false);
+      } else {
+        _showSnackBar(result.message, isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _processingOrderIds.remove(order.orderId);
+        });
+      }
+    }
+  }
+
+  Future<void> _handleAdvanceOrderStatus(OrderModel order) async {
+    final String? nextStatus = order.nextStatusValue;
+    if (order.orderId <= 0 ||
+        nextStatus == null ||
+        _processingOrderIds.contains(order.orderId)) {
+      return;
+    }
+
+    setState(() {
+      _processingOrderIds.add(order.orderId);
+    });
+
+    try {
+      final result = await ApiService.updateOrderStatus(
+        orderId: order.orderId,
+        status: nextStatus,
+      );
+      if (!mounted) return;
+
+      if (result.success) {
+        _showSnackBar(result.message, isError: false);
+        await _fetchDashboard(showLoading: false);
+      } else {
+        _showSnackBar(result.message, isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _processingOrderIds.remove(order.orderId);
+        });
+      }
+    }
+  }
+
+  void _showSnackBar(String message, {required bool isError}) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
-          children: const [
-            Icon(Icons.check_circle, color: Colors.white, size: 20),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Selamat! Servis selesai & komisi ditambahkan ke dompet.',
-                overflow: TextOverflow.ellipsis,
-              ),
+          children: [
+            Icon(
+              isError ? Icons.error_outline : Icons.check_circle_outline,
+              color: Colors.white,
+              size: 18,
             ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message)),
           ],
         ),
-        backgroundColor: AppColors.success,
+        backgroundColor: isError ? AppColors.error : AppColors.success,
         behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
       ),
     );
   }
@@ -375,61 +227,66 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
       listenable: _orderState,
       builder: (context, _) {
         final bool isOnline = _orderState.isOnline;
-        final bool hasActiveOrder = _orderState.hasActiveOrder;
-        final bool hasIncomingOrder = _orderState.hasIncomingOrder;
+        final List<OrderModel> activeOrders = _orderState.pesananAktif;
+        final List<OrderModel> availableOrders = _orderState.pesananTersedia;
 
         return Scaffold(
           backgroundColor: const Color(0xFFF8FAFC),
           body: SafeArea(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Top Header Profile
-                  _buildHeaderProfile(isOnline),
+            child: RefreshIndicator(
+              color: AppColors.primary,
+              onRefresh: () => _fetchDashboard(showLoading: false),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16.0,
+                  vertical: 14.0,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1. Top Header Profile
+                    _buildHeaderProfile(isOnline),
 
-                  const SizedBox(height: 20),
+                    const SizedBox(height: 20),
 
-                  // 2. Ringkasan Hari Ini (Data Konsisten Sesuai State)
-                  _buildTodaySummary(isOnline),
+                    // 2. Ringkasan Hari Ini (Data Asli API)
+                    _buildTodaySummary(),
 
-                  const SizedBox(height: 20),
+                    const SizedBox(height: 20),
 
-                  // 3. Conditional Content
-                  if (isOnline) ...[
-                    // A. KONTEN PESANAN BERJALAN (Hanya Tampil Jika Pesanan Telah di-ACC)
-                    if (hasActiveOrder) ...[
-                      _buildActiveOrderSection(),
+                    // 3. Loading / Error Banner
+                    if (_isLoadingDashboard) ...[
+                      _buildLoadingState(),
+                      const SizedBox(height: 20),
+                    ] else if (_dashboardError != null) ...[
+                      _buildErrorBanner(_dashboardError!),
+                      const SizedBox(height: 20),
+                    ],
+
+                    // 4. Pesanan Aktif Milik Teknisi (tampil kapan pun ada)
+                    if (activeOrders.isNotEmpty) ...[
+                      _buildActiveOrdersSection(activeOrders),
                       const SizedBox(height: 22),
                     ],
 
-                    // B. PESANAN BARU MASUK (Tampil jika belum diterima/belum ditolak)
-                    if (hasIncomingOrder && !hasActiveOrder) ...[
-                      _buildIncomingOrderCard(),
-                      const SizedBox(height: 22),
+                    // 5. Pesanan Tersedia (menunggu_teknisi) atau Mode Istirahat
+                    if (isOnline) ...[
+                      _buildAvailableOrdersSection(availableOrders),
+                    ] else ...[
+                      _buildRestModeCard(),
                     ],
 
-                    // C. KARTU STATUS KOSONG JIKA TIDAK ADA PESANAN BERJALAN & DITOLAK
-                    if (!hasIncomingOrder && !hasActiveOrder) ...[
-                      _buildEmptyOrderStateCard(),
-                      const SizedBox(height: 22),
-                    ],
+                    const SizedBox(height: 18),
 
-                    // D. PESANAN MENDATANG
-                    _buildUpcomingOrdersSection(),
-                  ] else ...[
-                    _buildRestModeCard(),
+                    // 6. Banner Riwayat Pekerjaan Lengkap
+                    _buildHistoryBanner(),
+
+                    const SizedBox(height: 32),
                   ],
-
-                  const SizedBox(height: 18),
-
-                  // 4. Banner Riwayat Pekerjaan Lengkap
-                  _buildHistoryBanner(),
-
-                  const SizedBox(height: 80), // Padding for bottom navigation
-                ],
+                ),
               ),
             ),
           ),
@@ -440,9 +297,11 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   }
 
   Widget _buildHeaderProfile(bool isOnline) {
+    final tech = _orderState.technician;
+
     return Row(
       children: [
-        // Avatar with verified badge
+        // Avatar Initials + Verified Badge
         Stack(
           clipBehavior: Clip.none,
           children: [
@@ -451,12 +310,17 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
               height: 48,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
+                color: AppColors.primary,
                 border: Border.all(color: AppColors.border, width: 1.5),
-                image: const DecorationImage(
-                  image: NetworkImage(
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+              ),
+              child: Center(
+                child: Text(
+                  tech.initials,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
                   ),
-                  fit: BoxFit.cover,
                 ),
               ),
             ),
@@ -480,14 +344,14 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           ],
         ),
         const SizedBox(width: 10),
-        // Name, Rating, & Status Pill (Safe & Responsive)
+        // Name, Rating, & Status Pill
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Halo, ${_orderState.technician.name}',
+                'Halo, ${tech.name}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.plusJakartaSans(
@@ -507,7 +371,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                   ),
                   const SizedBox(width: 3),
                   Text(
-                    '${_orderState.technician.rating} (${_orderState.technician.reviewsCount})',
+                    tech.formattedRating,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -524,12 +388,16 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     ),
                   ),
                   const SizedBox(width: 5),
-                  // Compact Status Pill with Ellipsis
                   Flexible(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
-                        color: isOnline ? AppColors.badgeGreenBg : const Color(0xFFF1F5F9),
+                        color: isOnline
+                            ? AppColors.badgeGreenBg
+                            : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
@@ -539,7 +407,9 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: isOnline ? AppColors.success : const Color(0xFF94A3B8),
+                              color: isOnline
+                                  ? AppColors.success
+                                  : const Color(0xFF94A3B8),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -552,7 +422,9 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
-                                color: isOnline ? AppColors.badgeGreenText : AppColors.textSecondary,
+                                color: isOnline
+                                    ? AppColors.badgeGreenText
+                                    : AppColors.textSecondary,
                               ),
                             ),
                           ),
@@ -566,26 +438,36 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           ),
         ),
         const SizedBox(width: 6),
-        // Toggle Switch (Compact & Zero Margin Overflow)
+        // Toggle Switch Aktif/Istirahat
         SizedBox(
           height: 28,
-          child: FittedBox(
-            fit: BoxFit.contain,
-            child: Switch(
-              value: isOnline,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              activeThumbColor: Colors.white,
-              activeTrackColor: AppColors.success,
-              inactiveThumbColor: Colors.white,
-              inactiveTrackColor: const Color(0xFFCBD5E1),
-              onChanged: (val) {
-                _orderState.toggleOnline(val);
-              },
-            ),
-          ),
+          width: 46,
+          child: _isUpdatingStatus
+              ? const Center(
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                )
+              : FittedBox(
+                  fit: BoxFit.contain,
+                  child: Switch(
+                    value: isOnline,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    activeThumbColor: Colors.white,
+                    activeTrackColor: AppColors.success,
+                    inactiveThumbColor: Colors.white,
+                    inactiveTrackColor: const Color(0xFFCBD5E1),
+                    onChanged: _handleToggleStatus,
+                  ),
+                ),
         ),
         const SizedBox(width: 8),
-        // Notification bell with red dot
+        // Notification bell
         GestureDetector(
           onTap: () {
             Navigator.push(
@@ -593,46 +475,29 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
               MaterialPageRoute(builder: (_) => const NotificationScreen()),
             );
           },
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: const Icon(
-                  Icons.notifications_outlined,
-                  size: 20,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              Positioned(
-                right: 2,
-                top: 2,
-                child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: const BoxDecoration(
-                    color: AppColors.error,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ],
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: const Icon(
+              Icons.notifications_outlined,
+              size: 20,
+              color: AppColors.textPrimary,
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildTodaySummary(bool isOnline) {
-    final int pesananHariIni = isOnline ? _orderState.totalOrdersToday : 0;
-    final int prosesCount = isOnline ? _orderState.inProgressCount : 0;
-    final int selesaiCount = _orderState.completedCount;
+  Widget _buildTodaySummary() {
+    final int pesananMasukCount = _orderState.jumlahPesananMasuk;
+    final int prosesCount = _orderState.jumlahProses;
+    final int selesaiCount = _orderState.jumlahSelesai;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -649,7 +514,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
               ),
             ),
             Text(
-              'Rabu, 24 Okt',
+              OrderModel.formatTodayIndonesian(),
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
@@ -661,10 +526,11 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
         const SizedBox(height: 12),
         Row(
           children: [
-            // Card 1: Pesanan
+            // Card 1: Pesanan Masuk
             Expanded(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
@@ -693,7 +559,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '$pesananHariIni',
+                      '$pesananMasukCount',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
@@ -702,7 +568,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Hari Ini',
+                      'Masuk',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 11,
                         color: AppColors.textMuted,
@@ -713,12 +579,15 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            // Card 2: Proses (Konsisten: 1 jika ada pesanan berjalan, 0 jika tidak ada)
+            // Card 2: Proses
             Expanded(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 decoration: BoxDecoration(
-                  color: prosesCount > 0 ? const Color(0xFFF0F9FF) : Colors.white,
+                  color: prosesCount > 0
+                      ? const Color(0xFFF0F9FF)
+                      : Colors.white,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: prosesCount > 0
@@ -783,7 +652,8 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             // Card 3: Selesai
             Expanded(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF0FDF4),
                   borderRadius: BorderRadius.circular(14),
@@ -838,80 +708,104 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     );
   }
 
-  // ==========================================
-  // KONTEN BARU: PESANAN BERJALAN (SETELAH ACC)
-  // ==========================================
-  Widget _buildActiveOrderSection() {
-    final order = _orderState.incomingOrder;
+  Widget _buildLoadingState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(
+            width: 26,
+            height: 26,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Memuat data dashboard teknisi...',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
+  Widget _buildErrorBanner(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: AppColors.error, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF991B1B),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _fetchDashboard(showLoading: true),
+            child: Text(
+              'Coba Lagi',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.error,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveOrdersSection(List<OrderModel> activeOrders) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      'Pesanan Berjalan',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Pulsing dot indicator
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE0F2FE),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFBAE6FD)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: const BoxDecoration(
-                            color: AppColors.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Menuju Lokasi',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            Text(
+              'Pesanan Aktif (${activeOrders.length})',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
               ),
             ),
-            const SizedBox(width: 8),
             GestureDetector(
               onTap: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => const OrderDetailActiveScreen(),
+                    builder: (_) => const WorkActivityScreen(initialTab: 0),
                   ),
                 );
               },
               child: Text(
-                'Detail',
+                'Lihat Aktivitas',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -922,327 +816,259 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           ],
         ),
         const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.primary, width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.08),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Top Highlight Bar
-              Container(
-                height: 4,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(15),
-                    topRight: Radius.circular(15),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Customer & Call Row
-                    Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            image: DecorationImage(
-                              image: NetworkImage(
-                                'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
-                              ),
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                order.customerName,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                order.serviceTitle,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0F9FF),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: IconButton(
-                            icon: const Icon(
-                              Icons.phone_rounded,
-                              size: 18,
-                              color: AppColors.primary,
-                            ),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Menghubungi customer...'),
-                                  behavior: SnackBarBehavior.floating,
-                                  margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Location
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.location_on_rounded,
-                          size: 16,
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Jl. Melati Indah No. 12, Kebayoran Baru (1.8 km)',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    // Schedule & Fee
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.badgeRedBg,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.access_time_filled_rounded,
-                                  size: 12,
-                                  color: AppColors.badgeRedText,
-                                ),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    'Sisa Waktu: 25 Menit',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.badgeRedText,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          order.price,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 14),
-
-                    // Action buttons inside active card
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 5,
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const OrderDetailActiveScreen(),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.navigation_rounded, size: 16),
-                            label: Text(
-                              'Lanjutkan Navigasi',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              padding: const EdgeInsets.symmetric(vertical: 11),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 4,
-                          child: OutlinedButton(
-                            onPressed: _onCompleteOrder,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.successDark,
-                              side: const BorderSide(color: Color(0xFF86EFAC)),
-                              backgroundColor: const Color(0xFFF0FDF4),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              padding: const EdgeInsets.symmetric(vertical: 11),
-                            ),
-                            child: Text(
-                              'Selesai Servis',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+        ...activeOrders.map(
+          (order) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _buildActiveOrderCard(order),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildEmptyOrderStateCard() {
+  Widget _buildActiveOrderCard(OrderModel order) {
+    final bool isBusy = _processingOrderIds.contains(order.orderId);
+    final String? actionLabel = order.nextActionLabel;
+    final String? nextStatus = order.nextStatusValue;
+
+    Color actionColor = AppColors.primary;
+    IconData actionIcon = Icons.navigation_rounded;
+    if (nextStatus == 'dikerjakan') {
+      actionColor = const Color(0xFFD97706);
+      actionIcon = Icons.build_rounded;
+    } else if (nextStatus == 'selesai') {
+      actionColor = AppColors.success;
+      actionIcon = Icons.check_circle_rounded;
+    }
+
     return Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primary, width: 1.4),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF1F5F9),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_circle_outline,
-                  color: AppColors.textSecondary,
-                  size: 18,
-                ),
+          Container(
+            height: 4,
+            decoration: const BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Order Code + Status Badge
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Tidak ada pesanan berjalan saat ini',
+                      order.id,
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary,
                       ),
                     ),
-                    Text(
-                      'Tetap siaga menerima pesanan baru yang masuk.',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0F2FE),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: AppColors.primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            order.statusLabel,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // Simulation trigger to easily restore order
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () {
-                _orderState.resetIncomingOrder();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Simulasi: Pesanan baru masuk kembali siap diuji.'),
-                    behavior: SnackBarBehavior.floating,
-                    margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
+                const SizedBox(height: 10),
+                Text(
+                  order.customerName,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
                   ),
-                );
-              },
-              icon: const Icon(Icons.refresh, size: 14),
-              label: Text(
-                'Simulasi: Munculkan Pesanan Masuk',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
                 ),
-              ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.ac_unit_rounded,
+                      size: 15,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        order.serviceTitle,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.location_on_outlined,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        order.address,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (order.notes.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Text(
+                      'Catatan: ${order.notes}',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.access_time_rounded,
+                            size: 14,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              order.time,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      order.price,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+                if (actionLabel != null) ...[
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      onPressed: isBusy
+                          ? null
+                          : () => _handleAdvanceOrderStatus(order),
+                      icon: isBusy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Icon(actionIcon, size: 17),
+                      label: Text(
+                        isBusy ? 'Memproses...' : actionLabel,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: actionColor,
+                        disabledBackgroundColor:
+                            actionColor.withValues(alpha: 0.6),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ],
@@ -1250,8 +1076,47 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     );
   }
 
-  Widget _buildIncomingOrderCard() {
-    final order = _orderState.incomingOrder;
+  Widget _buildAvailableOrdersSection(List<OrderModel> availableOrders) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Pesanan Masuk (${availableOrders.length})',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            Text(
+              'Status: Menunggu Teknisi',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (availableOrders.isEmpty)
+          _buildEmptyOrderStateCard()
+        else
+          ...availableOrders.map(
+            (order) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildAvailableOrderCard(order),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAvailableOrderCard(OrderModel order) {
+    final bool isBusy = _processingOrderIds.contains(order.orderId);
 
     return Container(
       decoration: BoxDecoration(
@@ -1269,7 +1134,6 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Blue Accent Line on top
           Container(
             height: 4,
             decoration: const BoxDecoration(
@@ -1285,186 +1149,153 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top Badge: Pesanan Baru Masuk
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE0F2FE),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Pesanan Baru Masuk',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.badgeBlueText,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 14),
-
-                // Customer Row & Phone Action
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        image: DecorationImage(
-                          image: NetworkImage(
-                            'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
-                          ),
-                          fit: BoxFit.cover,
-                        ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0F2FE),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            order.customerName,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: AppColors.primary,
+                              shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.ac_unit,
-                                size: 14,
-                                color: AppColors.primary,
-                              ),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  order.serviceTitle,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          const SizedBox(width: 6),
+                          Text(
+                            'Pesanan Baru Masuk',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.badgeBlueText,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    // Phone Icon Button
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0F9FF),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: IconButton(
-                        icon: const Icon(
-                          Icons.phone_rounded,
-                          size: 18,
-                          color: AppColors.primary,
-                        ),
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Menghubungi Ibu Ratna Dewi...'),
-                              behavior: SnackBarBehavior.floating,
-                              margin: EdgeInsets.fromLTRB(16, 0, 16, 80),
-                            ),
-                          );
-                        },
+                    Text(
+                      order.id,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ],
                 ),
-
-                const SizedBox(height: 14),
-
-                // Location Row
+                const SizedBox(height: 12),
+                Text(
+                  order.customerName,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.ac_unit_rounded,
+                      size: 14,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        order.serviceTitle,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Padding(
-                      padding: EdgeInsets.only(top: 2),
+                      padding: EdgeInsets.only(top: 1),
                       child: Icon(
                         Icons.location_on_outlined,
-                        size: 18,
+                        size: 16,
                         color: AppColors.primary,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Text(
+                        order.address,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (order.notes.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Text(
+                      'Keluhan: ${order.notes}',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
                         children: [
-                          Text(
-                            'Jl. Melati Indah No. 12, Kebayoran Baru',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
-                            ),
+                          const Icon(
+                            Icons.access_time_rounded,
+                            size: 15,
+                            color: AppColors.textSecondary,
                           ),
-                          const SizedBox(height: 1),
-                          Text(
-                            order.distance,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w400,
-                              color: AppColors.textMuted,
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              order.time,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.textSecondary,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-
-                const SizedBox(height: 14),
-
-                // Time & Price Row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.access_time_rounded,
-                          size: 16,
-                          color: AppColors.textSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          order.time,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+                    const SizedBox(width: 8),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -1472,14 +1303,13 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                           'Estimasi Biaya',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w500,
                             color: AppColors.textMuted,
                           ),
                         ),
                         Text(
                           order.price,
                           style: GoogleFonts.plusJakartaSans(
-                            fontSize: 17,
+                            fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: AppColors.primary,
                           ),
@@ -1488,98 +1318,37 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     ),
                   ],
                 ),
-
-                const SizedBox(height: 16),
-
-                // Actions: Tolak (Dengan Modal Alasan & Animasi Feedback) & Terima
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _showRejectFeedbackDialog,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.textPrimary,
-                          side: const BorderSide(color: AppColors.border),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.close, size: 16),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Tolak',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _onAcceptOrder,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.check, size: 16),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Terima',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 10),
-
-                // Detail Pesanan Button
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
-                  child: TextButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const OrderDetailIncomingScreen(),
-                        ),
-                      );
-                    },
-                    style: TextButton.styleFrom(
-                      backgroundColor: const Color(0xFFEFF6FF),
-                      foregroundColor: AppColors.primary,
+                  height: 44,
+                  child: ElevatedButton.icon(
+                    onPressed: isBusy ? null : () => _handleAcceptOrder(order),
+                    icon: isBusy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.check_circle_outline, size: 18),
+                    label: Text(
+                      isBusy ? 'Memproses...' : 'Terima Pesanan',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      disabledBackgroundColor:
+                          AppColors.primary.withValues(alpha: 0.6),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 11),
-                    ),
-                    child: Text(
-                      'Detail Pesanan',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -1592,181 +1361,52 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     );
   }
 
-  Widget _buildUpcomingOrdersSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Pesanan Mendatang',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            Text(
-              'Lihat Semua',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        // Upcoming 1: Hendra Gunawan
-        _buildUpcomingCard(
-          initials: 'HG',
-          name: 'Bpk. Hendra Gunawan',
-          service: 'Perbaikan AC Bocor (1 Unit Inverter)',
-          badgeText: '• Dikonfirmasi',
-          badgeBg: AppColors.badgeGreenBg,
-          badgeColor: AppColors.badgeGreenText,
-          time: '14:00 WIB',
-          price: 'Rp 220.000',
-        ),
-
-        const SizedBox(height: 10),
-
-        // Upcoming 2: Kevin Pratama
-        _buildUpcomingCard(
-          initials: 'KP',
-          name: 'Sdr. Kevin Pratama',
-          service: 'Bongkar Pasang AC (1 Unit)',
-          badgeText: '• Terjadwal',
-          badgeBg: const Color(0xFFF1F5F9),
-          badgeColor: AppColors.textSecondary,
-          time: 'Besok, 09:00 WIB',
-          price: 'Rp 350.000',
-          isCalendarIcon: true,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUpcomingCard({
-    required String initials,
-    required String name,
-    required String service,
-    required String badgeText,
-    required Color badgeBg,
-    required Color badgeColor,
-    required String time,
-    required String price,
-    bool isCalendarIcon = false,
-  }) {
+  Widget _buildEmptyOrderStateCard() {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFDBEAFE),
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Text(
-                    initials,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      service,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w400,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  badgeText,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: badgeColor,
-                  ),
-                ),
-              ),
-            ],
+          Container(
+            width: 38,
+            height: 38,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF1F5F9),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.inbox_outlined,
+              color: AppColors.textSecondary,
+              size: 20,
+            ),
           ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: AppColors.border),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    isCalendarIcon
-                        ? Icons.calendar_today_outlined
-                        : Icons.access_time_rounded,
-                    size: 15,
-                    color: AppColors.textSecondary,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Belum ada pesanan masuk',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    time,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              Text(
-                price,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  'Tarik layar ke bawah untuk menyegarkan daftar pesanan terbaru.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1775,7 +1415,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
 
   Widget _buildRestModeCard() {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -1784,17 +1424,16 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
       child: Center(
         child: Column(
           children: [
-            // Pause & Moon Icon illustration
             Container(
-              width: 76,
-              height: 76,
+              width: 72,
+              height: 72,
               decoration: const BoxDecoration(
                 color: Color(0xFFF0F9FF),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.pause_circle_outline_rounded,
-                size: 44,
+                size: 42,
                 color: AppColors.textLight,
               ),
             ),
@@ -1825,7 +1464,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Aktifkan status Anda untuk mulai menerima order servis AC di sekitar wilayah operasional Anda.',
+              'Aktifkan status Anda di pojok kanan atas untuk mulai menerima order servis AC dari pelanggan.',
               textAlign: TextAlign.center,
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 12.5,
@@ -1833,31 +1472,6 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                 color: AppColors.textSecondary,
                 height: 1.4,
               ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(
-                  Icons.info_outline,
-                  size: 14,
-                  color: AppColors.textMuted,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Pesanan langsung hanya dikirimkan kepada teknisi aktif',
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ),
-              ],
             ),
           ],
         ),
@@ -1912,7 +1526,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Semua riwayat pesanan & rekap servis',
+                    'Semua riwayat pesanan & rekap servis Anda',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w400,
@@ -1948,34 +1562,35 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              // Tab 1: Beranda
               _buildNavItem(
                 icon: Icons.home_rounded,
                 label: 'Beranda',
-                isSelected: _currentNavIndex == 0,
-                onTap: () => setState(() => _currentNavIndex = 0),
+                isSelected: true,
+                onTap: () {},
               ),
-              // Tab 2: Aktivitas
               _buildNavItem(
                 icon: Icons.assignment_outlined,
                 label: 'Aktivitas',
-                isSelected: _currentNavIndex == 1,
+                isSelected: false,
                 onTap: () {
-                  Navigator.push(
+                  Navigator.pushReplacement(
                     context,
-                    MaterialPageRoute(builder: (_) => const WorkActivityScreen()),
+                    MaterialPageRoute(
+                      builder: (_) => const WorkActivityScreen(),
+                    ),
                   );
                 },
               ),
-              // Tab 3: Profil
               _buildNavItem(
                 icon: Icons.person_outline_rounded,
                 label: 'Profil',
-                isSelected: _currentNavIndex == 2,
+                isSelected: false,
                 onTap: () {
-                  Navigator.push(
+                  Navigator.pushReplacement(
                     context,
-                    MaterialPageRoute(builder: (_) => const TechnicianProfileScreen()),
+                    MaterialPageRoute(
+                      builder: (_) => const TechnicianProfileScreen(),
+                    ),
                   );
                 },
               ),

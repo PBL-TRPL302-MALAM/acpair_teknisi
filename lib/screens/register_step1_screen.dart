@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
 import '../models/technician_state.dart';
@@ -14,6 +15,9 @@ class RegisterStep1Screen extends StatefulWidget {
 class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
+  late final TextEditingController _domisiliController;
+  late final TextEditingController _pinController;
+  bool _obscurePin = true;
   final TechnicianState _state = TechnicianState();
 
   @override
@@ -21,12 +25,16 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
     super.initState();
     _nameController = TextEditingController(text: _state.data.fullName);
     _phoneController = TextEditingController(text: _state.data.phone);
+    _domisiliController = TextEditingController(text: _state.data.domisiliKota);
+    _pinController = TextEditingController(text: _state.data.pin);
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
+    _domisiliController.dispose();
+    _pinController.dispose();
     super.dispose();
   }
 
@@ -51,8 +59,41 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
       return;
     }
 
+    if (_domisiliController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan masukkan domisili kota Anda'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    final String pin = _pinController.text.trim();
+    if (pin.length != 6 || !RegExp(r'^[0-9]{6}$').hasMatch(pin)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PIN keamanan harus terdiri dari 6 digit angka'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    if (_state.data.skills.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan pilih minimal 1 keahlian teknis'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
     _state.updateName(_nameController.text.trim());
     _state.updatePhone(_phoneController.text.trim());
+    _state.updateDomisiliKota(_domisiliController.text.trim());
+    _state.updatePin(pin);
 
     Navigator.push(
       context,
@@ -351,7 +392,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                 color: AppColors.textPrimary,
               ),
               decoration: InputDecoration(
-                hintText: 'Contoh: Bambang Prakoso',
+                hintText: 'Masukkan nama lengkap Anda',
                 hintStyle: GoogleFonts.plusJakartaSans(
                   color: AppColors.textLight,
                   fontSize: 14,
@@ -457,7 +498,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                       color: AppColors.textPrimary,
                     ),
                     decoration: InputDecoration(
-                      hintText: '812-3456-7890',
+                      hintText: 'Masukkan nomor WhatsApp aktif',
                       hintStyle: GoogleFonts.plusJakartaSans(
                         color: AppColors.textLight,
                         fontSize: 14,
@@ -488,7 +529,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Kode OTP 4-digit akan dikirimkan langsung ke nomor WhatsApp ini saat melanjutkan pendaftaran.',
+                  'Kode OTP 6-digit akan dikirimkan langsung ke nomor WhatsApp ini saat melanjutkan pendaftaran.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w400,
@@ -498,6 +539,126 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                 ),
               ),
             ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Domisili Kota
+          Text(
+            'Domisili Kota',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.borderInput, width: 1),
+            ),
+            child: TextField(
+              controller: _domisiliController,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Masukkan domisili kota Anda',
+                hintStyle: GoogleFonts.plusJakartaSans(
+                  color: AppColors.textLight,
+                  fontSize: 14,
+                ),
+                prefixIcon: const Icon(
+                  Icons.location_city_outlined,
+                  size: 19,
+                  color: AppColors.textSecondary,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // PIN Keamanan 6 Digit
+          Text(
+            'PIN Keamanan (6 Digit)',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.borderInput, width: 1),
+            ),
+            child: TextField(
+              controller: _pinController,
+              obscureText: _obscurePin,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                letterSpacing: _obscurePin ? 4.0 : 1.0,
+                color: AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: 'Buat 6 angka PIN keamanan',
+                hintStyle: GoogleFonts.plusJakartaSans(
+                  color: AppColors.textLight,
+                  fontSize: 14,
+                  letterSpacing: 0,
+                ),
+                prefixIcon: const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 19,
+                  color: AppColors.textSecondary,
+                ),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePin
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 19,
+                    color: AppColors.textSecondary,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _obscurePin = !_obscurePin;
+                    });
+                  },
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'PIN 6 digit digunakan untuk masuk ke aplikasi AcPair Teknisi.',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w400,
+              color: AppColors.textMuted,
+            ),
           ),
         ],
       ),

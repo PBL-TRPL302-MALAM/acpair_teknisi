@@ -1,0 +1,169 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:acpair_teknisi/models/order_data.dart';
+import 'package:acpair_teknisi/models/technician_state.dart';
+import 'package:acpair_teknisi/services/api_service.dart';
+
+void main() {
+  group('ApiService', () {
+    test('normalizePhone formats Indonesian phone numbers consistently', () {
+      expect(ApiService.normalizePhone('812 9044 1823'), '081290441823');
+      expect(ApiService.normalizePhone('812-3456-7890'), '081234567890');
+      expect(ApiService.normalizePhone('081290441823'), '081290441823');
+      expect(ApiService.normalizePhone('+62 812-9044-1823'), '081290441823');
+      expect(ApiService.normalizePhone('6281290441823'), '081290441823');
+    });
+
+    test('baseUrl points to Laravel API on Android emulator', () {
+      expect(ApiService.baseUrl, 'http://10.0.2.2:8000/api');
+    });
+  });
+
+  group('TechnicianRegistrationData', () {
+    test('starts with empty non-dummy fields', () {
+      final data = TechnicianRegistrationData();
+      expect(data.fullName, isEmpty);
+      expect(data.phone, isEmpty);
+      expect(data.pin, isEmpty);
+      expect(data.domisiliKota, isEmpty);
+      expect(data.skills, isEmpty);
+      expect(data.experience, isEmpty);
+      expect(data.tools, isEmpty);
+      expect(data.otp, isEmpty);
+      expect(data.ktpFilePath, isNull);
+      expect(data.ktpFileName, isEmpty);
+      expect(data.certificateFilePath, isNull);
+      expect(data.certificateFileName, isEmpty);
+      expect(data.partnerId, isEmpty);
+    });
+  });
+
+  group('OrderModel & OrderState', () {
+    test('maps staged active order status transitions correctly', () {
+      final diterima = OrderModel.fromJson({
+        'id': 10,
+        'status': 'diterima',
+        'nama_pelanggan': 'Andi',
+        'nama_layanan': 'Cuci AC',
+        'alamat_servis': 'Jl. Sudirman No. 1',
+        'total_biaya': 150000,
+      });
+      expect(diterima.nextStatusValue, 'menuju_lokasi');
+      expect(diterima.nextActionLabel, 'Menuju Lokasi');
+      expect(diterima.price, 'Rp 150.000');
+
+      final otw = OrderModel.fromJson({
+        'id': 10,
+        'status': 'menuju_lokasi',
+        'nama_pelanggan': 'Andi',
+        'nama_layanan': 'Cuci AC',
+        'alamat_servis': 'Jl. Sudirman No. 1',
+        'total_biaya': 150000,
+      });
+      expect(otw.nextStatusValue, 'dikerjakan');
+      expect(otw.nextActionLabel, 'Mulai Pengerjaan');
+
+      final working = OrderModel.fromJson({
+        'id': 10,
+        'status': 'dikerjakan',
+        'nama_pelanggan': 'Andi',
+        'nama_layanan': 'Cuci AC',
+        'alamat_servis': 'Jl. Sudirman No. 1',
+        'total_biaya': 150000,
+      });
+      expect(working.nextStatusValue, 'selesai');
+      expect(working.nextActionLabel, 'Selesaikan Pekerjaan');
+    });
+
+    test('parses Laravel decimal string cost and alamat_detail correctly', () {
+      final order1 = OrderModel.fromJson({
+        'id': 31,
+        'status': 'menunggu_teknisi',
+        'nama_pelanggan': 'Siti',
+        'nama_layanan': 'Cuci AC',
+        'estimasi_biaya': '75000.00',
+        'alamat_detail': 'Jl. Merdeka No. 10, Bandung',
+      });
+      expect(order1.totalBiaya, 75000.0);
+      expect(order1.price, 'Rp 75.000');
+      expect(order1.address, 'Jl. Merdeka No. 10, Bandung');
+
+      final order2 = OrderModel.fromJson({
+        'id': 32,
+        'status': 'diterima',
+        'nama_pelanggan': 'Rudi',
+        'nama_layanan': 'Isi Freon',
+        'estimasi_biaya': null,
+        'biaya_final': '125000.00',
+        'alamat': 'Jl. Asia Afrika No. 5',
+      });
+      expect(order2.totalBiaya, 125000.0);
+      expect(order2.price, 'Rp 125.000');
+      expect(order2.address, 'Jl. Asia Afrika No. 5');
+
+      final order3 = OrderModel.fromJson({
+        'id': 33,
+        'status': 'menuju_lokasi',
+        'nama_pelanggan': 'Bima',
+        'biaya_utama': '90000.00',
+      });
+      expect(order3.price, 'Rp 90.000');
+      expect(order3.address, '-');
+    });
+
+    test('formatTodayIndonesian formats date dynamically', () {
+      final date = DateTime(2026, 11, 19); // Kamis
+      expect(OrderModel.formatTodayIndonesian(date), 'Kamis, 19 Nov');
+    });
+
+    test('applyDashboardData updates technician profile and order lists', () {
+      final state = OrderState();
+      state.clearTechnicianSession();
+      state.applyDashboardData({
+        'id': 7,
+        'nama': 'Teknisi Uji',
+        'no_telepon': '081200001111',
+        'domisili_kota': 'Bandung',
+        'kompetensi': 'Cuci AC Inverter, Isi Freon R32',
+        'rating_rata': 0.0,
+        'status_ketersediaan': 'online',
+        'jumlah_pesanan_masuk': 1,
+        'jumlah_proses': 1,
+        'jumlah_selesai': 0,
+        'pesanan_tersedia': [
+          {
+            'id': 21,
+            'status': 'menunggu_teknisi',
+            'pelanggan': {'nama': 'Pelanggan A'},
+            'layanan': {'nama_layanan': 'Cuci AC'},
+            'alamat_servis': 'Bandung',
+            'total_biaya': 85000,
+          },
+        ],
+        'pesanan_aktif': [
+          {
+            'id': 22,
+            'status': 'diterima',
+            'pelanggan': {'nama': 'Pelanggan B'},
+            'layanan': {'nama_layanan': 'Isi Freon'},
+            'alamat_servis': 'Cimahi',
+            'total_biaya': 200000,
+          },
+        ],
+        'riwayat_pesanan': [],
+      });
+
+      expect(state.technician.id, 7);
+      expect(state.technician.name, 'Teknisi Uji');
+      expect(state.technician.domisiliKota, 'Bandung');
+      expect(state.technician.formattedRating, '0.0');
+      expect(state.technician.kompetensiList.length, 2);
+      expect(state.isOnline, isTrue);
+      expect(state.jumlahPesananMasuk, 1);
+      expect(state.jumlahProses, 1);
+      expect(state.jumlahSelesai, 0);
+      expect(state.pesananTersedia.length, 1);
+      expect(state.pesananAktif.length, 1);
+      expect(state.riwayatPesanan, isEmpty);
+    });
+  });
+}

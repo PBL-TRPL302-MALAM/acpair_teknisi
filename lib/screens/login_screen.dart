@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
+import '../models/order_data.dart';
+import '../models/technician_state.dart';
+import '../services/api_service.dart';
 import '../widgets/dashed_container.dart';
 import 'register_step1_screen.dart';
 import 'technician_home_screen.dart';
@@ -13,10 +17,10 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final TextEditingController _phoneController =
-      TextEditingController(text: '812 9044 1823');
+  final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _pinController = TextEditingController();
   bool _obscurePin = true;
+  bool _isLoading = false;
   final String _selectedCountryCode = '+62';
 
   @override
@@ -26,44 +30,122 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleLogin() {
-    if (_phoneController.text.trim().isEmpty) {
+  Future<void> _handleLogin() async {
+    if (_isLoading) return;
+
+    final String phone = _phoneController.text.trim();
+    final String pin = _pinController.text.trim();
+
+    if (phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Silakan masukkan nomor HP/WhatsApp'),
           backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: const [
-            Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Login Berhasil! Selamat datang, Budi Santoso.',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+    if (pin.length != 6 || !RegExp(r'^[0-9]{6}$').hasMatch(pin)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan masukkan 6 digit PIN keamanan'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
         ),
-        backgroundColor: AppColors.success,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+      );
+      return;
+    }
 
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) {
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final result = await ApiService.loginTeknisi(
+        noTelepon: phone,
+        pin: pin,
+      );
+
+      if (!mounted) return;
+
+      if (result.success) {
+        final sessionData = result.data ?? {};
+        final dynamic rawRating = sessionData['rating_rata'];
+        final double ratingRata = rawRating is num
+            ? rawRating.toDouble()
+            : double.tryParse('${rawRating ?? 0}') ?? 0.0;
+        OrderState().updateTechnicianSession(
+          id: (sessionData['id'] is int)
+              ? sessionData['id'] as int
+              : int.tryParse('${sessionData['id'] ?? 0}') ?? 0,
+          name: (sessionData['nama'] ?? 'Teknisi').toString(),
+          phone: (sessionData['no_telepon'] ?? '').toString(),
+          statusKetersediaan:
+              (sessionData['status_ketersediaan'] ?? 'offline').toString(),
+          domisiliKota: (sessionData['domisili_kota'] ?? '').toString(),
+          kompetensi: (sessionData['kompetensi'] ?? '').toString(),
+          ratingRata: ratingRata,
+        );
+
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_outline,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    result.message,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => const TechnicianHomeScreen()),
         );
+      } else {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(result.message),
+                ),
+              ],
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
-    });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -226,7 +308,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           color: AppColors.textPrimary,
                         ),
                         decoration: InputDecoration(
-                          hintText: '812 3456 7890',
+                          hintText: 'Masukkan nomor HP / WhatsApp',
                           hintStyle: GoogleFonts.plusJakartaSans(
                             color: AppColors.textLight,
                             fontSize: 15,
@@ -305,9 +387,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(width: 8),
                   GestureDetector(
                     onTap: () {
+                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Instruksi reset PIN dikirimkan ke WhatsApp Anda.'),
+                          content: Text(
+                            'Silakan hubungi Admin AcPair untuk bantuan reset PIN Anda.',
+                          ),
                           behavior: SnackBarBehavior.floating,
                         ),
                       );
@@ -335,6 +420,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   obscureText: _obscurePin,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -384,9 +470,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
-                  onPressed: _handleLogin,
+                  onPressed: _isLoading ? null : _handleLogin,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
+                    disabledBackgroundColor:
+                        AppColors.primary.withValues(alpha: 0.7),
                     foregroundColor: Colors.white,
                     elevation: 1,
                     shadowColor: AppColors.primary.withValues(alpha: 0.3),
@@ -394,20 +482,29 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        'Masuk ke Aplikasi Teknisi',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                  child: _isLoading
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              'Masuk ke Aplikasi Teknisi',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(Icons.arrow_forward_rounded, size: 18),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Icon(Icons.arrow_forward_rounded, size: 18),
-                    ],
-                  ),
                 ),
               ),
 
@@ -435,6 +532,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 6),
                       InkWell(
                         onTap: () {
+                          TechnicianState().reset();
                           Navigator.push(
                             context,
                             MaterialPageRoute(

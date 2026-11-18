@@ -2,14 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
 import '../models/technician_state.dart';
+import '../services/api_service.dart';
 import 'login_screen.dart';
 
 class RegisterSuccessScreen extends StatelessWidget {
   const RegisterSuccessScreen({super.key});
 
+  String _formatPhone(String raw) {
+    final normalized = ApiService.normalizePhone(raw);
+    if (normalized.isEmpty) return '';
+    if (normalized.startsWith('0')) {
+      return '+62 ${normalized.substring(1)}';
+    }
+    return '+62 $normalized';
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = TechnicianState();
+    final String partnerId = state.data.partnerId.trim();
+    final String formattedPhone = _formatPhone(state.data.phone);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -88,7 +100,9 @@ class RegisterSuccessScreen extends StatelessWidget {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        'ID: ${state.data.partnerId}',
+                        partnerId.isNotEmpty
+                            ? 'ID: $partnerId'
+                            : 'Menunggu Verifikasi',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.plusJakartaSans(
@@ -381,40 +395,42 @@ class RegisterSuccessScreen extends StatelessWidget {
                                   height: 1.35,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              // Phone Pill
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEFF6FF),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: const Color(0xFFBFDBFE),
+                              if (formattedPhone.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                // Phone Pill
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: const Color(0xFFBFDBFE),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.phone_android_rounded,
+                                        size: 15,
+                                        color: AppColors.primary,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        formattedPhone,
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.phone_android_rounded,
-                                      size: 15,
-                                      color: AppColors.primary,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '+62 ${state.data.phone}',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              ],
                             ],
                           ),
                         ),

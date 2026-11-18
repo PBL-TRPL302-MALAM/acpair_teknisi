@@ -1,0 +1,814 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+class ApiResponse {
+  final bool success;
+  final String message;
+  final Map<String, dynamic>? data;
+  final int? statusCode;
+
+  const ApiResponse({
+    required this.success,
+    required this.message,
+    this.data,
+    this.statusCode,
+  });
+}
+
+class ApiService {
+  ApiService._();
+
+  static const Duration _timeout = Duration(seconds: 15);
+
+  /// Base URL Backend REST API Laravel (Android Emulator)
+  static const String baseUrl = 'http://10.0.2.2:8000/api';
+
+  /// Normalisasi nomor HP Indonesia agar konsisten (format 08xxxxxxxxxx)
+  static String normalizePhone(String raw) {
+    String digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('62')) {
+      digits = '0${digits.substring(2)}';
+    } else if (digits.isNotEmpty && !digits.startsWith('0')) {
+      digits = '0$digits';
+    }
+    return digits;
+  }
+
+  static Map<String, String> _headers({String? token}) {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
+  static Map<String, dynamic> _tryDecodeJson(String source) {
+    if (source.trim().isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(source);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      return <String, dynamic>{'data': decoded};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  static String _extractErrorMessage(
+    Map<String, dynamic> body,
+    String fallback,
+  ) {
+    String? firstValidationError;
+    final dynamic errors = body['errors'];
+    if (errors is Map && errors.isNotEmpty) {
+      final dynamic firstVal = errors.values.first;
+      if (firstVal is List && firstVal.isNotEmpty) {
+        firstValidationError = firstVal.first.toString();
+      } else if (firstVal != null) {
+        firstValidationError = firstVal.toString();
+      }
+    }
+
+    final String message = (body['message'] ?? '').toString().trim();
+    if (message.isNotEmpty) {
+      if (firstValidationError != null &&
+          !message.contains(firstValidationError) &&
+          message.toLowerCase().contains('valid')) {
+        return '$message: $firstValidationError';
+      }
+      return message;
+    }
+
+    return firstValidationError ?? fallback;
+  }
+
+  static double _toDouble(dynamic value, {double fallback = 0.0}) {
+    if (value == null) return fallback;
+    if (value is num) return value.toDouble();
+    return double.tryParse(value.toString().replaceAll(',', '.')) ?? fallback;
+  }
+
+  static int _toInt(dynamic value, {int fallback = 0}) {
+    if (value == null) return fallback;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value.toString()) ?? fallback;
+  }
+
+  static Map<String, dynamic>? _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return null;
+  }
+
+  static List<dynamic> _asList(dynamic value) {
+    if (value is List) return value;
+    return <dynamic>[];
+  }
+
+  /// POST /auth/register/teknisi
+  /// Jika [dokumenVerifikasiPath] diisi dan file tersedia, dikirim sebagai
+  /// multipart field `dokumen_verifikasi`. Jika tidak dipilih, tetap mengirim
+  /// data teks pendaftaran tanpa memblokir proses registrasi.
+  static Future<ApiResponse> registerTeknisi({
+    required String nama,
+    required String noTelepon,
+    required String pin,
+    required String domisiliKota,
+    required String kompetensi,
+    String? dokumenVerifikasiPath,
+  }) async {
+    final uri = Uri.parse('$baseUrl/auth/register/teknisi');
+    final Map<String, String> fields = {
+      'nama': nama.trim(),
+      'no_telepon': normalizePhone(noTelepon),
+      'pin': pin.trim(),
+      'domisili_kota': domisiliKota.trim(),
+      'kompetensi': kompetensi.trim(),
+    };
+
+    try {
+      final http.Response response;
+      final String? trimmedPath = dokumenVerifikasiPath?.trim();
+      final bool hasFile = !kIsWeb &&
+          trimmedPath != null &&
+          trimmedPath.isNotEmpty &&
+          File(trimmedPath).existsSync();
+
+      if (hasFile) {
+        final request = http.MultipartRequest('POST', uri)
+          ..headers['Accept'] = 'application/json'
+          ..fields.addAll(fields)
+          ..files.add(
+            await http.MultipartFile.fromPath(
+              'dokumen_verifikasi',
+              trimmedPath,
+            ),
+          );
+        final streamedResponse = await request.send().timeout(_timeout);
+        response = await http.Response.fromStream(streamedResponse);
+      } else {
+        response = await http
+            .post(
+              uri,
+              headers: _headers(),
+              body: jsonEncode(fields),
+            )
+            .timeout(_timeout);
+      }
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] == true;
+
+      if (isSuccess) {
+        final String message = (body['message'] ??
+                'Registrasi berhasil, akun menunggu verifikasi Admin')
+            .toString();
+        return ApiResponse(
+          success: true,
+          message: message,
+          data: _asMap(body['data']) ?? body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Pendaftaran gagal (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// POST /auth/login
+  static Future<ApiResponse> loginTeknisi({
+    required String noTelepon,
+    required String pin,
+  }) async {
+    final uri = Uri.parse('$baseUrl/auth/login');
+    final normalizedPhone = normalizePhone(noTelepon);
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(),
+            body: jsonEncode({
+              'no_telepon': normalizedPhone,
+              'pin': pin.trim(),
+              'role': 'teknisi',
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] == true;
+
+      if (isSuccess) {
+        final Map<String, dynamic> dataMap =
+            _asMap(body['data']) ?? <String, dynamic>{};
+
+        final String token = (body['token'] ??
+                body['access_token'] ??
+                dataMap['token'] ??
+                dataMap['access_token'] ??
+                '')
+            .toString();
+
+        Map<String, dynamic> userMap = _asMap(dataMap['teknisi']) ??
+            _asMap(dataMap['user']) ??
+            _asMap(body['teknisi']) ??
+            _asMap(body['user']) ??
+            ((dataMap.containsKey('id') || dataMap.containsKey('nama'))
+                ? dataMap
+                : <String, dynamic>{});
+
+        final Map<String, dynamic>? nestedTeknisi = _asMap(userMap['teknisi']);
+
+        final int id = _toInt(
+          nestedTeknisi?['id'] ?? userMap['teknisi_id'] ?? userMap['id'],
+        );
+
+        final String nama = (userMap['nama'] ??
+                userMap['name'] ??
+                nestedTeknisi?['nama'] ??
+                'Teknisi')
+            .toString();
+
+        final String savedPhone = (userMap['no_telepon'] ??
+                userMap['phone'] ??
+                nestedTeknisi?['no_telepon'] ??
+                normalizedPhone)
+            .toString();
+
+        final String statusKetersediaan =
+            (nestedTeknisi?['status_ketersediaan'] ??
+                    userMap['status_ketersediaan'] ??
+                    dataMap['status_ketersediaan'] ??
+                    'offline')
+                .toString();
+
+        final String domisiliKota = (nestedTeknisi?['domisili_kota'] ??
+                userMap['domisili_kota'] ??
+                dataMap['domisili_kota'] ??
+                '')
+            .toString();
+
+        final String kompetensi = (nestedTeknisi?['kompetensi'] ??
+                userMap['kompetensi'] ??
+                dataMap['kompetensi'] ??
+                '')
+            .toString();
+
+        final double ratingRata = _toDouble(
+          nestedTeknisi?['rating_rata'] ??
+              userMap['rating_rata'] ??
+              dataMap['rating_rata'],
+          fallback: 0.0,
+        );
+
+        // Simpan token dan data teknisi ke SharedPreferences
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('token', token);
+        await prefs.setInt('id', id);
+        await prefs.setString('nama', nama);
+        await prefs.setString('no_telepon', savedPhone);
+        await prefs.setString('status_ketersediaan', statusKetersediaan);
+        await prefs.setString('domisili_kota', domisiliKota);
+        await prefs.setString('kompetensi', kompetensi);
+        await prefs.setDouble('rating_rata', ratingRata);
+
+        final String message =
+            (body['message'] ?? 'Login berhasil! Selamat datang, $nama.')
+                .toString();
+
+        return ApiResponse(
+          success: true,
+          message: message,
+          data: {
+            'token': token,
+            'id': id,
+            'nama': nama,
+            'no_telepon': savedPhone,
+            'status_ketersediaan': statusKetersediaan,
+            'domisili_kota': domisiliKota,
+            'kompetensi': kompetensi,
+            'rating_rata': ratingRata,
+          },
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Login gagal (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// GET /teknisi/{id}/dashboard
+  static Future<ApiResponse> getDashboard({int? teknisiId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/teknisi/$resolvedId/dashboard');
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] != false;
+
+      if (!isSuccess) {
+        return ApiResponse(
+          success: false,
+          message: _extractErrorMessage(
+            body,
+            'Gagal memuat dashboard (kode ${response.statusCode}).',
+          ),
+          data: body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      final Map<String, dynamic> root = _asMap(body['data']) ?? body;
+      final Map<String, dynamic> teknisiMap = _asMap(root['teknisi']) ??
+          _asMap(root['profil']) ??
+          _asMap(root['profile']) ??
+          _asMap(root['user']) ??
+          root;
+      final Map<String, dynamic> ringkasanMap = _asMap(root['ringkasan']) ??
+          _asMap(root['summary']) ??
+          _asMap(root['statistik']) ??
+          root;
+
+      final List<dynamic> pesananTersedia = _asList(
+        root['pesanan_tersedia'] ?? root['available_orders'],
+      );
+      final List<dynamic> pesananAktif = _asList(
+        root['pesanan_aktif'] ?? root['active_orders'],
+      );
+
+      final bool hasHistoryKey = root.containsKey('riwayat_pesanan') ||
+          root.containsKey('pesanan_riwayat') ||
+          root.containsKey('pesanan_selesai') ||
+          root.containsKey('riwayat') ||
+          root.containsKey('history');
+
+      List<dynamic> riwayatPesanan = _asList(
+        root['riwayat_pesanan'] ??
+            root['pesanan_riwayat'] ??
+            root['pesanan_selesai'] ??
+            root['riwayat'] ??
+            root['history'],
+      );
+
+      if (!hasHistoryKey) {
+        riwayatPesanan = await _fetchFallbackRiwayat(
+          teknisiId: resolvedId,
+          token: authToken,
+        );
+      }
+
+      final String nama = (teknisiMap['nama'] ??
+              teknisiMap['name'] ??
+              prefs.getString('nama') ??
+              'Teknisi')
+          .toString();
+      final String noTelepon = (teknisiMap['no_telepon'] ??
+              teknisiMap['phone'] ??
+              prefs.getString('no_telepon') ??
+              '')
+          .toString();
+      final String domisiliKota = (teknisiMap['domisili_kota'] ??
+              root['domisili_kota'] ??
+              prefs.getString('domisili_kota') ??
+              '')
+          .toString();
+      final String kompetensi = (teknisiMap['kompetensi'] ??
+              root['kompetensi'] ??
+              prefs.getString('kompetensi') ??
+              '')
+          .toString();
+      final String statusKetersediaan = (teknisiMap['status_ketersediaan'] ??
+              root['status_ketersediaan'] ??
+              prefs.getString('status_ketersediaan') ??
+              'offline')
+          .toString();
+      final double ratingRata = _toDouble(
+        teknisiMap['rating_rata'] ??
+            root['rating_rata'] ??
+            ringkasanMap['rating_rata'],
+        fallback: prefs.getDouble('rating_rata') ?? 0.0,
+      );
+      final int jumlahUlasan = _toInt(
+        teknisiMap['jumlah_ulasan'] ??
+            root['jumlah_ulasan'] ??
+            ringkasanMap['jumlah_ulasan'],
+        fallback: 0,
+      );
+
+      final int jumlahPesananMasuk = _toInt(
+        ringkasanMap['jumlah_pesanan_masuk'] ?? root['jumlah_pesanan_masuk'],
+        fallback: pesananTersedia.length,
+      );
+      final int jumlahProses = _toInt(
+        ringkasanMap['jumlah_proses'] ?? root['jumlah_proses'],
+        fallback: pesananAktif.length,
+      );
+      final int jumlahSelesai = _toInt(
+        ringkasanMap['jumlah_selesai'] ?? root['jumlah_selesai'],
+        fallback: riwayatPesanan.length,
+      );
+
+      // Sinkronkan data profil terbaru ke SharedPreferences
+      await prefs.setString('nama', nama);
+      await prefs.setString('no_telepon', noTelepon);
+      await prefs.setString('status_ketersediaan', statusKetersediaan);
+      await prefs.setString('domisili_kota', domisiliKota);
+      await prefs.setString('kompetensi', kompetensi);
+      await prefs.setDouble('rating_rata', ratingRata);
+
+      return ApiResponse(
+        success: true,
+        message: (body['message'] ?? 'Dashboard berhasil dimuat.').toString(),
+        data: {
+          'id': resolvedId,
+          'nama': nama,
+          'no_telepon': noTelepon,
+          'domisili_kota': domisiliKota,
+          'kompetensi': kompetensi,
+          'status_ketersediaan': statusKetersediaan,
+          'rating_rata': ratingRata,
+          'jumlah_ulasan': jumlahUlasan,
+          'jumlah_pesanan_masuk': jumlahPesananMasuk,
+          'jumlah_proses': jumlahProses,
+          'jumlah_selesai': jumlahSelesai,
+          'pesanan_tersedia': pesananTersedia,
+          'pesanan_aktif': pesananAktif,
+          'riwayat_pesanan': riwayatPesanan,
+        },
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// Fallback opsional untuk mengambil daftar riwayat pesanan jika tidak
+  /// disertakan di payload dashboard.
+  static Future<List<dynamic>> _fetchFallbackRiwayat({
+    required int teknisiId,
+    required String token,
+  }) async {
+    final List<Uri> candidates = [
+      Uri.parse('$baseUrl/orders?teknisi_id=$teknisiId'),
+      Uri.parse('$baseUrl/teknisi/$teknisiId/orders'),
+    ];
+
+    for (final uri in candidates) {
+      try {
+        final response = await http
+            .get(uri, headers: _headers(token: token))
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode < 200 || response.statusCode >= 300) continue;
+
+        final body = _tryDecodeJson(response.body);
+        final dynamic rawData = body['data'] ?? body['orders'] ?? body['riwayat'];
+        if (rawData is List) {
+          return rawData.where((item) {
+            final map = _asMap(item);
+            final status = (map?['status'] ?? map?['status_order'] ?? '')
+                .toString()
+                .toLowerCase();
+            return status == 'selesai' ||
+                status == 'completed' ||
+                status == 'dibatalkan' ||
+                status == 'batal' ||
+                status == 'cancelled';
+          }).toList();
+        }
+      } catch (_) {
+        // Abaikan jika endpoint fallback tidak tersedia
+      }
+    }
+    return <dynamic>[];
+  }
+
+  /// PATCH /teknisi/{id}/status
+  static Future<ApiResponse> updateStatusKetersediaan({
+    required int id,
+    required String statusKetersediaan,
+    double? latitude,
+    double? longitude,
+    String? token,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final String authToken = token ?? prefs.getString('token') ?? '';
+    final double? resolvedLat = latitude ?? prefs.getDouble('last_latitude');
+    final double? resolvedLng = longitude ?? prefs.getDouble('last_longitude');
+    final uri = Uri.parse('$baseUrl/teknisi/$id/status');
+
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'status_ketersediaan': statusKetersediaan,
+    };
+    if (resolvedLat != null && resolvedLng != null) {
+      payload['latitude'] = resolvedLat;
+      payload['longitude'] = resolvedLng;
+      payload['lat_terakhir'] = resolvedLat;
+      payload['lng_terakhir'] = resolvedLng;
+    }
+
+    try {
+      final response = await http
+          .patch(
+            uri,
+            headers: _headers(token: authToken),
+            body: jsonEncode(payload),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        await prefs.setString('status_ketersediaan', statusKetersediaan);
+        final String message = (body['message'] ??
+                (statusKetersediaan == 'online'
+                    ? 'Status diubah ke Aktif (Online).'
+                    : 'Status diubah ke Istirahat (Offline).'))
+            .toString();
+        return ApiResponse(
+          success: true,
+          message: message,
+          data: _asMap(body['data']) ?? body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memperbarui status (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// POST /orders/{id}/terima
+  static Future<ApiResponse> terimaPesanan({
+    required int orderId,
+    int? teknisiId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedTeknisiId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedTeknisiId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/orders/$orderId/terima');
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(token: authToken),
+            body: jsonEncode({
+              'teknisi_id': resolvedTeknisiId,
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        return ApiResponse(
+          success: true,
+          message: (body['message'] ?? 'Pesanan berhasil diterima.').toString(),
+          data: _asMap(body['data']) ?? body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal menerima pesanan (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// PATCH /orders/{id}/status
+  /// Status bertahap: `menuju_lokasi`, `dikerjakan`, `selesai`
+  static Future<ApiResponse> updateOrderStatus({
+    required int orderId,
+    required String status,
+    int? teknisiId,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedTeknisiId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+    final double? resolvedLat = latitude ?? prefs.getDouble('last_latitude');
+    final double? resolvedLng = longitude ?? prefs.getDouble('last_longitude');
+
+    final uri = Uri.parse('$baseUrl/orders/$orderId/status');
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'status': status,
+    };
+    if (resolvedTeknisiId > 0) {
+      payload['teknisi_id'] = resolvedTeknisiId;
+    }
+    if (resolvedLat != null && resolvedLng != null) {
+      payload['latitude'] = resolvedLat;
+      payload['longitude'] = resolvedLng;
+    }
+
+    try {
+      final response = await http
+          .patch(
+            uri,
+            headers: _headers(token: authToken),
+            body: jsonEncode(payload),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        return ApiResponse(
+          success: true,
+          message:
+              (body['message'] ?? 'Status pesanan berhasil diperbarui.').toString(),
+          data: _asMap(body['data']) ?? body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memperbarui status pesanan (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// Ambil data sesi teknisi tersimpan di SharedPreferences
+  static Future<Map<String, dynamic>?> getSavedSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final int? id = prefs.getInt('id');
+    final String? nama = prefs.getString('nama');
+    if (id == null && nama == null) return null;
+
+    return {
+      'token': prefs.getString('token') ?? '',
+      'id': id ?? 0,
+      'nama': nama ?? 'Teknisi',
+      'no_telepon': prefs.getString('no_telepon') ?? '',
+      'status_ketersediaan': prefs.getString('status_ketersediaan') ?? 'offline',
+      'domisili_kota': prefs.getString('domisili_kota') ?? '',
+      'kompetensi': prefs.getString('kompetensi') ?? '',
+      'rating_rata': prefs.getDouble('rating_rata') ?? 0.0,
+    };
+  }
+
+  /// Hapus data sesi saat logout
+  static Future<void> clearSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('token');
+    await prefs.remove('id');
+    await prefs.remove('nama');
+    await prefs.remove('no_telepon');
+    await prefs.remove('status_ketersediaan');
+    await prefs.remove('domisili_kota');
+    await prefs.remove('kompetensi');
+    await prefs.remove('rating_rata');
+    await prefs.remove('last_latitude');
+    await prefs.remove('last_longitude');
+  }
+}

@@ -3,39 +3,38 @@ import 'package:flutter/foundation.dart';
 class TechnicianRegistrationData {
   String fullName;
   String phone;
+  String pin;
+  String domisiliKota;
   List<String> skills;
   String experience;
   List<String> tools;
   String otp;
+  String? ktpFilePath;
   String ktpFileName;
   String ktpFileSize;
+  String? certificateFilePath;
   String certificateFileName;
   String certificateFileSize;
   String partnerId;
 
   TechnicianRegistrationData({
-    this.fullName = 'Bambang Prakoso',
-    this.phone = '812-3456-7890',
+    this.fullName = '',
+    this.phone = '',
+    this.pin = '',
+    this.domisiliKota = '',
     List<String>? skills,
-    this.experience = '1 - 3 Tahun',
+    this.experience = '',
     List<String>? tools,
-    this.otp = '582',
-    this.ktpFileName = 'selfie_ktp_bambang.jpg',
-    this.ktpFileSize = '2.1 MB',
-    this.certificateFileName = 'Sertifikat_Teknisi_Pe',
-    this.certificateFileSize = '1.4 MB • Valid hingga 2027',
-    this.partnerId = 'REG-88924',
-  })  : skills = skills ??
-            [
-              'Cuci AC Inverter',
-              'Flaring & Las Pipa',
-              'Isi Freon R32 / R410A',
-            ],
-        tools = tools ??
-            [
-              'Manifold Gauge & Pompa Vakum',
-              'Jet Cleaner AC & Terpal Plastik',
-            ];
+    this.otp = '',
+    this.ktpFilePath,
+    this.ktpFileName = '',
+    this.ktpFileSize = '',
+    this.certificateFilePath,
+    this.certificateFileName = '',
+    this.certificateFileSize = '',
+    this.partnerId = '',
+  })  : skills = skills ?? <String>[],
+        tools = tools ?? <String>[];
 }
 
 class TechnicianState extends ChangeNotifier {
@@ -43,7 +42,7 @@ class TechnicianState extends ChangeNotifier {
   factory TechnicianState() => _instance;
   TechnicianState._internal();
 
-  final TechnicianRegistrationData data = TechnicianRegistrationData();
+  TechnicianRegistrationData data = TechnicianRegistrationData();
 
   void updateName(String name) {
     data.fullName = name;
@@ -52,6 +51,16 @@ class TechnicianState extends ChangeNotifier {
 
   void updatePhone(String phone) {
     data.phone = phone;
+    notifyListeners();
+  }
+
+  void updatePin(String pin) {
+    data.pin = pin;
+    notifyListeners();
+  }
+
+  void updateDomisiliKota(String domisiliKota) {
+    data.domisiliKota = domisiliKota;
     notifyListeners();
   }
 
@@ -80,6 +89,52 @@ class TechnicianState extends ChangeNotifier {
 
   void updateOtp(String otp) {
     data.otp = otp;
+    notifyListeners();
+  }
+
+  void updateKtpFile({
+    required String path,
+    required String name,
+    String size = '',
+  }) {
+    data.ktpFilePath = path;
+    data.ktpFileName = name;
+    data.ktpFileSize = size;
+    notifyListeners();
+  }
+
+  void clearKtpFile() {
+    data.ktpFilePath = null;
+    data.ktpFileName = '';
+    data.ktpFileSize = '';
+    notifyListeners();
+  }
+
+  void updateCertificateFile({
+    required String path,
+    required String name,
+    String size = '',
+  }) {
+    data.certificateFilePath = path;
+    data.certificateFileName = name;
+    data.certificateFileSize = size;
+    notifyListeners();
+  }
+
+  void clearCertificateFile() {
+    data.certificateFilePath = null;
+    data.certificateFileName = '';
+    data.certificateFileSize = '';
+    notifyListeners();
+  }
+
+  void updatePartnerId(String partnerId) {
+    data.partnerId = partnerId;
+    notifyListeners();
+  }
+
+  void reset() {
+    data = TechnicianRegistrationData();
     notifyListeners();
   }
 }
