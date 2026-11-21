@@ -110,6 +110,48 @@ void main() {
       expect(order3.address, '-');
     });
 
+    test('parses TemuanModel and order billing details correctly', () {
+      final t1 = TemuanModel.fromJson({
+        'id': 1,
+        'order_id': 40,
+        'deskripsi': 'Kebocoran pipa outdoor',
+        'estimasi_biaya': '150000.00',
+        'status': 'menunggu',
+      });
+      expect(t1.isPending, isTrue);
+      expect(t1.statusLabel, 'Menunggu');
+      expect(t1.formattedPrice, 'Rp 150.000');
+
+      final t2 = TemuanModel.fromJson({
+        'id': 2,
+        'order_id': 40,
+        'deskripsi': 'Ganti kapasitor',
+        'estimasi_biaya': 85000,
+        'status': 'disetujui',
+      });
+      expect(t2.isApproved, isTrue);
+      expect(t2.statusLabel, 'Disetujui');
+
+      final completedOrder = OrderModel.fromJson({
+        'id': 40,
+        'status': 'selesai',
+        'nama_pelanggan': 'Dewi',
+        'nama_layanan': 'Cuci AC',
+        'alamat_detail': 'Jl. Diponegoro No. 20',
+        'biaya_utama': '75000.00',
+        'biaya_tambahan_total': '85000.00',
+        'biaya_final': '160000.00',
+        'metode_pembayaran': 'tunai',
+        'status_pembayaran': 'belum_bayar',
+      });
+      expect(completedOrder.biayaUtama, 75000.0);
+      expect(completedOrder.biayaTambahanTotal, 85000.0);
+      expect(completedOrder.biayaFinal, 160000.0);
+      expect(completedOrder.price, 'Rp 160.000');
+      expect(completedOrder.isCashPayment, isTrue);
+      expect(completedOrder.isPaid, isFalse);
+    });
+
     test('formatTodayIndonesian formats date dynamically', () {
       final date = DateTime(2026, 11, 19); // Kamis
       expect(OrderModel.formatTodayIndonesian(date), 'Kamis, 19 Nov');

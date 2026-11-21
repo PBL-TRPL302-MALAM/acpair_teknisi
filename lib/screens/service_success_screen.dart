@@ -15,13 +15,13 @@ class ServiceSuccessScreen extends StatefulWidget {
 
   const ServiceSuccessScreen({
     super.key,
-    this.orderId = '#ORD-8821',
-    this.customerName = 'Ibu Ratna Dewi',
-    this.totalAmount = 'Rp 225.000',
-    this.mainServiceTitle = 'Cuci AC Standar 1.5 PK',
-    this.mainServicePrice = 'Rp 75.000',
-    this.additionalServiceTitle = 'Perbaikan Flaring Pipa Outdoor',
-    this.additionalServicePrice = 'Rp 150.000',
+    this.orderId = '-',
+    this.customerName = '-',
+    this.totalAmount = 'Rp 0',
+    this.mainServiceTitle = '-',
+    this.mainServicePrice = 'Rp 0',
+    this.additionalServiceTitle = '-',
+    this.additionalServicePrice = 'Rp 0',
   });
 
   @override
@@ -334,7 +334,7 @@ class _ServiceSuccessScreenState extends State<ServiceSuccessScreen> {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    'Hari ini, 10:45 WIB',
+                    OrderModel.formatTodayIndonesian(),
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
@@ -502,7 +502,7 @@ class _ServiceSuccessScreenState extends State<ServiceSuccessScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  'TRX - 8821 - CASH',
+                  widget.orderId,
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -659,12 +659,16 @@ class _InvoiceBottomSheet extends StatelessWidget {
             const SizedBox(height: 14),
 
             // Metadata Row
-            _buildMetaRow('No. Transaksi', 'TRX-8821-CASH'),
             _buildMetaRow('Order ID', orderId),
             _buildMetaRow('Pelanggan', customerName),
-            _buildMetaRow('Teknisi', 'Budi Santoso (ID: REG-88924)'),
-            _buildMetaRow('Waktu Transaksi', '27 Okt 2026, 10:45 WIB'),
-            _buildMetaRow('Metode Pembayaran', 'QRIS di Lokasi (Lunas)'),
+            _buildMetaRow(
+              'Teknisi',
+              '${OrderState().technician.name} (#${OrderState().technician.id})',
+            ),
+            _buildMetaRow(
+              'Waktu Transaksi',
+              OrderModel.formatDateTimeDisplay(DateTime.now().toIso8601String()),
+            ),
 
             const SizedBox(height: 12),
             const Divider(height: 1, color: AppColors.border),

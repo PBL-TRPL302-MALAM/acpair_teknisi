@@ -1,71 +1,202 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/order_data.dart';
+import '../services/api_service.dart';
 import '../theme/app_colors.dart';
-import '../widgets/dashed_container.dart';
 import '../widgets/additional_finding_bottom_sheet.dart';
 import 'service_settlement_screen.dart';
 
 class ServiceExecutionScreen extends StatefulWidget {
-  const ServiceExecutionScreen({super.key});
+  final OrderModel? order;
+
+  const ServiceExecutionScreen({super.key, this.order});
 
   @override
   State<ServiceExecutionScreen> createState() => _ServiceExecutionScreenState();
 }
 
 class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
-  bool _hasAfterPhoto = false;
-  String _findingStatus = 'menunggu'; // 'menunggu', 'disetujui', 'ditolak'
-  bool _hasCustomFinding = true;
-  String _findingDesc =
-      'Ditemukan kebocoran halus pada sambungan pipa outdoor & butuh flaring ulang';
-  String _findingPrice = 'Rp 150.000';
-
-  final TextEditingController _notesController = TextEditingController(
-    text: 'Pencucian AC selesai bersih, tekanan freon normal stabil.',
-  );
+  late OrderModel _order;
+  List<TemuanModel> _temuanList = <TemuanModel>[];
+  bool _isLoadingTemuan = false;
+  bool _isCompletingOrder = false;
+  String? _temuanError;
 
   @override
-  void dispose() {
-    _notesController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _order = widget.order ?? OrderState().incomingOrder;
+    _temuanList = List<TemuanModel>.from(_order.temuanList);
+    _refreshOrderAndTemuan(showLoading: true);
   }
 
-  void _openAddFindingModal() {
-    showModalBottomSheet(
+  Future<void> _refreshOrderAndTemuan({bool showLoading = false}) async {
+    if (_order.orderId <= 0) return;
+
+    if (showLoading && mounted) {
+      setState(() {
+        _isLoadingTemuan = true;
+        _temuanError = null;
+      });
+    }
+
+    final results = await Future.wait([
+      ApiService.getOrderTemuan(orderId: _order.orderId),
+      ApiService.getOrderDetail(orderId: _order.orderId),
+    ]);
+
+    if (!mounted) return;
+
+    final temuanResult = results[0];
+    final detailResult = results[1];
+
+    if (detailResult.success && detailResult.data != null) {
+      _order = OrderModel.fromJson(detailResult.data!);
+      OrderState().selectedOrder = _order;
+    }
+
+    if (temuanResult.success && temuanResult.data != null) {
+      final dynamic rawItems = temuanResult.data!['items'];
+      final List<TemuanModel> parsed = <TemuanModel>[];
+      if (rawItems is List) {
+        for (final item in rawItems) {
+          if (item is Map<String, dynamic>) {
+            parsed.add(TemuanModel.fromJson(item));
+          } else if (item is Map) {
+            parsed.add(
+              TemuanModel.fromJson(Map<String, dynamic>.from(item)),
+            );
+          }
+        }
+      }
+      setState(() {
+        _temuanList = parsed;
+        _isLoadingTemuan = false;
+        _temuanError = null;
+      });
+    } else {
+      setState(() {
+        _isLoadingTemuan = false;
+        if (_temuanList.isEmpty) {
+          _temuanError = temuanResult.message;
+        }
+      });
+    }
+  }
+
+  Future<void> _openAddFindingModal() async {
+    final bool? created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => AdditionalFindingBottomSheet(
-        onSubmit: (desc, price) {
-          setState(() {
-            _hasCustomFinding = true;
-            _findingDesc = desc;
-            _findingPrice = price;
-            _findingStatus = 'menunggu';
-          });
-        },
+        order: _order,
       ),
     );
+
+    if (created == true && mounted) {
+      await _refreshOrderAndTemuan(showLoading: true);
+    }
   }
 
-  void _finishService() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ServiceSettlementScreen(
-          orderId: '#ORD-8821',
-          customerName: 'Ibu Ratna Dewi',
-          mainServiceTitle: 'Cuci AC Standar — 1 Unit',
-          mainServicePrice: 'Rp 75.000',
-          additionalServiceTitle: _hasCustomFinding
-              ? _findingDesc
-              : 'Kebocoran Halus Pipa Outdoor & Flaring Ulang',
-          additionalServicePrice:
-              _hasCustomFinding ? _findingPrice : 'Rp 150.000',
-          totalAmount: 'Rp 225.000',
+  Future<void> _handleCompleteOrder() async {
+    if (_isCompletingOrder || _order.orderId <= 0) return;
+
+    if (_order.isCompleted) {
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ServiceSettlementScreen(order: _order),
         ),
-      ),
-    );
+      );
+      return;
+    }
+
+    setState(() {
+      _isCompletingOrder = true;
+    });
+
+    try {
+      final result = await ApiService.updateOrderStatus(
+        orderId: _order.orderId,
+        status: 'selesai',
+      );
+
+      if (!mounted) return;
+
+      if (result.success) {
+        await _refreshOrderAndTemuan(showLoading: false);
+        await ApiService.getDashboard().then((dash) {
+          if (dash.success && dash.data != null) {
+            OrderState().applyDashboardData(dash.data!);
+          }
+        });
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_outline,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(result.message)),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ServiceSettlementScreen(order: _order),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(result.message)),
+              ],
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isCompletingOrder = false;
+        });
+      }
+    }
+  }
+
+  String _customerInitials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'P';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
   }
 
   @override
@@ -78,13 +209,13 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
         scrolledUnderElevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.pop(context, true),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Sedang Dikerjakan',
+              'Detail Pengerjaan Servis',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -93,16 +224,26 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              'ORDER ID: #ORD-8821',
+              'ORDER ID: ${_order.id} • ${_order.statusLabel}',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textMuted,
-                letterSpacing: 0.5,
+                letterSpacing: 0.4,
               ),
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Segarkan Data',
+            onPressed: () => _refreshOrderAndTemuan(showLoading: true),
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: AppColors.primary,
+            ),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(
@@ -111,32 +252,32 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
           ),
         ),
       ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        child: Column(
-          children: [
-            // Customer Header Card
-            _buildCustomerCard(),
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () => _refreshOrderAndTemuan(showLoading: false),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          child: Column(
+            children: [
+              // 1. Customer Header Card
+              _buildCustomerCard(),
 
-            const SizedBox(height: 14),
+              const SizedBox(height: 14),
 
-            // Layanan Utama (Wajib Dikerjakan)
-            _buildMainServiceCard(),
+              // 2. Layanan Utama
+              _buildMainServiceCard(),
 
-            const SizedBox(height: 14),
+              const SizedBox(height: 14),
 
-            // Temuan Tambahan (Opsional)
-            _buildAdditionalFindingsCard(),
+              // 3. Temuan Kerusakan Tambahan (GET & POST /orders/{id}/temuan)
+              _buildAdditionalFindingsCard(),
 
-            const SizedBox(height: 14),
-
-            // Dokumentasi & Catatan
-            _buildDocumentationCard(),
-
-            const SizedBox(height: 90), // Space for sticky bottom buttons
-          ],
+              const SizedBox(height: 100),
+            ],
+          ),
         ),
       ),
       bottomSheet: Container(
@@ -155,63 +296,43 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
           ],
         ),
         child: SafeArea(
-          child: Row(
-            children: [
-              // Emergency / Hazard Button
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppColors.badgeRedBg,
+          child: SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: _isCompletingOrder ? null : _handleCompleteOrder,
+              icon: _isCompletingOrder
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.check_circle_outline_rounded, size: 18),
+              label: Text(
+                _isCompletingOrder
+                    ? 'Memproses...'
+                    : (_order.isCompleted
+                        ? 'Lihat Rincian Tagihan'
+                        : 'Selesaikan Pekerjaan'),
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.success,
+                disabledBackgroundColor:
+                    AppColors.success.withValues(alpha: 0.6),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: IconButton(
-                  icon: const Icon(
-                    Icons.warning_amber_rounded,
-                    color: AppColors.error,
-                    size: 22,
-                  ),
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Laporkan kendala darurat ke koordinator dispatcher.'),
-                        backgroundColor: AppColors.error,
-                      ),
-                    );
-                  },
-                ),
               ),
-              const SizedBox(width: 12),
-              // Tandai Servis Selesai Button
-              Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: _finishService,
-                    icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                    label: Flexible(
-                      child: Text(
-                        'Tandai Servis Selesai',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -229,15 +350,15 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 42,
+            height: 42,
             decoration: const BoxDecoration(
               color: Color(0xFFDBEAFE),
               shape: BoxShape.circle,
             ),
             child: Center(
               child: Text(
-                'RD',
+                _customerInitials(_order.customerName),
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
@@ -252,15 +373,16 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Ibu Ratna Dewi',
+                  _order.customerName,
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Icon(
                       Icons.location_on_outlined,
@@ -268,12 +390,14 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
                       color: AppColors.textSecondary,
                     ),
                     const SizedBox(width: 4),
-                    Text(
-                      'Jl. Melati Indah No. 12',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                        color: AppColors.textSecondary,
+                    Expanded(
+                      child: Text(
+                        _order.address,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ),
                   ],
@@ -307,26 +431,23 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Layanan Utama\n(Wajib Dikerjakan)',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  'Layanan Utama',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
-                    height: 1.2,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: const Color(0xFFE0F2FE),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  'Pesanan Utama',
+                  _order.statusLabel,
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -336,9 +457,7 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
               ),
             ],
           ),
-
-          const SizedBox(height: 14),
-
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -346,120 +465,79 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppColors.border),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.air_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Cuci AC Standar — 1 Unit',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Daikin Inverter 1.5 PK • Ruang Tamu (Lt. 1)',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11.5,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.ac_unit_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        '• Sedang Berjalan',
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _order.serviceTitle,
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 10.5,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                          color: AppColors.textPrimary,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.check_circle_outline,
-                          size: 14,
-                          color: AppColors.success,
-                        ),
-                        const SizedBox(width: 4),
+                      if (_order.acType.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
-                          'Wajib & Terkonfirmasi',
+                          _order.acType,
                           style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.success,
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
                           ),
                         ),
                       ],
-                    ),
-                  ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  OrderModel.formatRupiah(_order.biayaUtama),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
                 ),
               ],
             ),
           ),
-
-          const SizedBox(height: 10),
-
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.info_outline, size: 14, color: AppColors.textMuted),
+          if (_order.notes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Catatan Pelanggan: ${_order.notes}',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 11.5,
+                color: AppColors.textSecondary,
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Layanan pokok ini wajib diselesaikan teknisi dan tidak dapat dihapus atau diubah.',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildAdditionalFindingsCard() {
+    final double approvedTotal = _temuanList
+        .where((t) => t.isApproved)
+        .fold<double>(0.0, (sum, t) => sum + t.estimasiBiaya);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -482,28 +560,16 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Temuan Tambahan',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '(Opsional)',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      'Temuan Kerusakan Tambahan',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                     Text(
-                      'Ajukan bila ada kerusakan di luar cakupan order awal',
+                      'Catat kerusakan tambahan untuk persetujuan pelanggan',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 11,
                         color: AppColors.textMuted,
@@ -512,261 +578,166 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
                   ],
                 ),
               ),
-              ElevatedButton.icon(
-                onPressed: _openAddFindingModal,
-                icon: const Icon(Icons.add, size: 14),
-                label: Text(
-                  'Ajukan\nTemuan',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    height: 1.1,
-                  ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Button: Catat Temuan Tambahan
+          SizedBox(
+            width: double.infinity,
+            height: 42,
+            child: OutlinedButton.icon(
+              onPressed: _openAddFindingModal,
+              icon: const Icon(Icons.add_circle_outline_rounded, size: 17),
+              label: Text(
+                'Catat Temuan Tambahan',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFEFF6FF),
-                  foregroundColor: AppColors.primary,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                side: const BorderSide(color: AppColors.primary, width: 1.2),
+                backgroundColor: const Color(0xFFF0F9FF),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          if (_isLoadingTemuan)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: AppColors.primary,
                   ),
                 ),
               ),
-            ],
-          ),
-
-          if (_hasCustomFinding) ...[
-            const SizedBox(height: 14),
+            )
+          else if (_temuanError != null && _temuanList.isEmpty)
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFBAE6FD)),
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFECACA)),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Stack(
-                        children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                              image: const DecorationImage(
-                                image: NetworkImage(
-                                  'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=300&auto=format&fit=crop&q=80',
-                                ),
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 4,
-                            right: 4,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.6),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                'Pipa',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 9,
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFEF2F2),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                _findingStatus == 'disetujui'
-                                    ? '✓ Disetujui Pelanggan'
-                                    : _findingStatus == 'ditolak'
-                                        ? '✕ Ditolak Pelanggan'
-                                        : '⏳ Menunggu Approval Pelanggan',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: _findingStatus == 'disetujui'
-                                      ? AppColors.success
-                                      : _findingStatus == 'ditolak'
-                                          ? AppColors.error
-                                          : const Color(0xFFDC2626),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _findingDesc,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary,
-                                height: 1.3,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            RichText(
-                              text: TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: 'Estimasi Biaya Tambahan: ',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: _findingPrice,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  const Icon(
+                    Icons.error_outline,
+                    size: 16,
+                    color: AppColors.error,
                   ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
-                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
                     child: Text(
-                      'Pekerjaan tambahan ini opsional dan menunggu persetujuan pelanggan. Jika disetujui, pekerjaan dapat dilakukan. Jika ditolak, teknisi tidak mengerjakan tambahan ini.',
+                      _temuanError!,
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                        height: 1.35,
+                        fontSize: 11.5,
+                        color: const Color(0xFF991B1B),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  // Status switcher simulation
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      Text(
-                        'Status alur: ',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => setState(() => _findingStatus = 'disetujui'),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _findingStatus == 'disetujui'
-                                ? const Color(0xFFDCFCE7)
-                                : const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '✓ Disetujui',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: _findingStatus == 'disetujui'
-                                  ? AppColors.success
-                                  : AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => setState(() => _findingStatus = 'ditolak'),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _findingStatus == 'ditolak'
-                                ? const Color(0xFFFEE2E2)
-                                : const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '✕ Ditolak',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: _findingStatus == 'ditolak'
-                                  ? AppColors.error
-                                  : AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '• Tanpa temuan pun pekerjaan tetap dapat diselesaikan',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 10.5,
-                      color: AppColors.textMuted,
-                    ),
+                  TextButton(
+                    onPressed: () =>
+                        _refreshOrderAndTemuan(showLoading: true),
+                    child: const Text('Muat Ulang'),
                   ),
                 ],
               ),
+            )
+          else if (_temuanList.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Text(
+                'Belum ada temuan tambahan yang dicatat pada pesanan ini.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            )
+          else ...[
+            ..._temuanList.map(
+              (temuan) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _buildTemuanItemCard(temuan),
+              ),
             ),
+            if (approvedTotal > 0)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFBBF7D0)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Total Temuan Disetujui',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF065F46),
+                      ),
+                    ),
+                    Text(
+                      OrderModel.formatRupiah(approvedTotal),
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF047857),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildDocumentationCard() {
+  Widget _buildTemuanItemCard(TemuanModel temuan) {
+    Color badgeBg = const Color(0xFFFEF3C7);
+    Color badgeText = const Color(0xFFB45309);
+    IconData badgeIcon = Icons.hourglass_top_rounded;
+
+    if (temuan.isApproved) {
+      badgeBg = const Color(0xFFDCFCE7);
+      badgeText = const Color(0xFF047857);
+      badgeIcon = Icons.check_circle_rounded;
+    } else if (temuan.isRejected) {
+      badgeBg = AppColors.badgeRedBg;
+      badgeText = AppColors.badgeRedText;
+      badgeIcon = Icons.cancel_rounded;
+    }
+
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
@@ -775,306 +746,59 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.camera_alt_outlined,
-                    size: 18,
-                    color: AppColors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Dokumentasi & Catatan',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  const Icon(Icons.check_circle, size: 14, color: AppColors.success),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Ringkas',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.success,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 14),
-
-          // Photos Row (Sebelum vs Hasil Kerja)
-          Row(
-            children: [
-              // Foto Sebelum
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            color: AppColors.success,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Foto Sebelum',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Stack(
-                      children: [
-                        Container(
-                          height: 110,
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            image: const DecorationImage(
-                              image: NetworkImage(
-                                'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=400&auto=format&fit=crop&q=80',
-                              ),
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 6,
-                          left: 6,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.6),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              '10:14 WIB',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 6,
-                          right: 6,
-                          child: Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.6),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.zoom_in,
-                              color: Colors.white,
-                              size: 16,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Icon(badgeIcon, size: 12, color: badgeText),
+                    const SizedBox(width: 4),
+                    Text(
+                      temuan.statusLabel,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: badgeText,
+                      ),
                     ),
                   ],
                 ),
               ),
-
-              const SizedBox(width: 12),
-
-              // Foto Hasil Kerja
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            color: AppColors.textLight,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Foto Hasil Kerja',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    if (_hasAfterPhoto) ...[
-                      Stack(
-                        children: [
-                          Container(
-                            height: 110,
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              image: const DecorationImage(
-                                image: NetworkImage(
-                                  'https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=400&auto=format&fit=crop&q=80',
-                                ),
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 6,
-                            right: 6,
-                            child: InkWell(
-                              onTap: () => setState(() => _hasAfterPhoto = false),
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.6),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.refresh,
-                                  color: Colors.white,
-                                  size: 14,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      InkWell(
-                        onTap: () {
-                          setState(() => _hasAfterPhoto = true);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Foto hasil kerja berhasil diunggah!'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        child: DashedContainer(
-                          color: AppColors.primary,
-                          dash: 5.0,
-                          gap: 4.0,
-                          borderRadius: 10,
-                          backgroundColor: const Color(0xFFF0F9FF),
-                          padding: const EdgeInsets.symmetric(vertical: 24),
-                          child: Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 34,
-                                  height: 34,
-                                  decoration: const BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(
-                                    Icons.camera_alt_outlined,
-                                    color: AppColors.primary,
-                                    size: 18,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  '+ Ambil Foto',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                                Text(
-                                  'Hasil Bersih',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 10,
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+              Text(
+                temuan.formattedPrice,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primary,
                 ),
               ),
             ],
           ),
-
-          const SizedBox(height: 16),
-
-          // Catatan Teknisi Field
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Catatan Teknisi (Opsional):',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              Text(
-                'Akan masuk ke invoice',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 10.5,
-                  color: AppColors.textMuted,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.border),
+          const SizedBox(height: 8),
+          Text(
+            temuan.deskripsi,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+              height: 1.35,
             ),
-            child: TextField(
-              controller: _notesController,
-              maxLines: 2,
+          ),
+          if (temuan.createdAt.isNotEmpty && temuan.createdAt != '-') ...[
+            const SizedBox(height: 4),
+            Text(
+              temuan.createdAt,
               style: GoogleFonts.plusJakartaSans(
-                fontSize: 12.5,
-                color: AppColors.textPrimary,
-              ),
-              decoration: const InputDecoration(
-                contentPadding: EdgeInsets.all(10),
-                border: InputBorder.none,
+                fontSize: 10.5,
+                color: AppColors.textMuted,
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

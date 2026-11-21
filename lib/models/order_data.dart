@@ -66,6 +66,106 @@ class ACUnitItem {
   });
 }
 
+class TemuanModel {
+  final int id;
+  final int orderId;
+  final String deskripsi;
+  final double estimasiBiaya;
+  final String status;
+  final String fotoUrl;
+  final String createdAt;
+
+  const TemuanModel({
+    this.id = 0,
+    this.orderId = 0,
+    required this.deskripsi,
+    required this.estimasiBiaya,
+    this.status = 'menunggu',
+    this.fotoUrl = '',
+    this.createdAt = '',
+  });
+
+  String get normalizedStatus => status.trim().toLowerCase();
+
+  bool get isApproved =>
+      normalizedStatus == 'disetujui' ||
+      normalizedStatus == 'approved' ||
+      normalizedStatus == 'setuju';
+
+  bool get isRejected =>
+      normalizedStatus == 'ditolak' ||
+      normalizedStatus == 'rejected' ||
+      normalizedStatus == 'tolak';
+
+  bool get isPending => !isApproved && !isRejected;
+
+  String get statusLabel {
+    if (isApproved) return 'Disetujui';
+    if (isRejected) return 'Ditolak';
+    return 'Menunggu';
+  }
+
+  String get formattedPrice => OrderModel.formatRupiah(estimasiBiaya);
+
+  factory TemuanModel.fromJson(Map<String, dynamic> json) {
+    final int id = OrderModel._parseInt(json['id'] ?? json['temuan_id']);
+    final int orderId = OrderModel._parseInt(json['order_id']);
+    final String deskripsi = (OrderModel._firstNonEmpty([
+              json['deskripsi'],
+              json['deskripsi_kerusakan'],
+              json['keterangan'],
+              json['catatan'],
+              json['judul'],
+            ]) ??
+            '-')
+        .toString()
+        .trim();
+
+    final dynamic rawCost = OrderModel._firstNonEmpty([
+          json['estimasi_biaya'],
+          json['biaya'],
+          json['nominal'],
+          json['harga'],
+        ]) ??
+        0;
+    final double estimasiBiaya =
+        double.tryParse(rawCost.toString().trim()) ?? 0.0;
+
+    final String status = (OrderModel._firstNonEmpty([
+              json['status'],
+              json['status_persetujuan'],
+              json['status_temuan'],
+            ]) ??
+            'menunggu')
+        .toString()
+        .trim()
+        .toLowerCase();
+
+    final String fotoUrl = (OrderModel._firstNonEmpty([
+              json['foto_bukti'],
+              json['foto_url'],
+              json['foto'],
+            ]) ??
+            '')
+        .toString()
+        .trim();
+
+    final String createdAt = OrderModel.formatDateTimeDisplay(
+      json['created_at'] ?? json['tanggal'],
+    );
+
+    return TemuanModel(
+      id: id,
+      orderId: orderId,
+      deskripsi: deskripsi,
+      estimasiBiaya: estimasiBiaya,
+      status: status,
+      fotoUrl: fotoUrl,
+      createdAt: createdAt,
+    );
+  }
+}
+
 class OrderModel {
   final int orderId;
   final String id;
@@ -78,9 +178,13 @@ class OrderModel {
   final String time;
   final String price;
   final double totalBiaya;
+  final double biayaUtama;
+  final double biayaTambahanTotal;
+  final double biayaFinal;
   final String notes;
   final String landmark;
   final String paymentMethod;
+  final String statusPembayaran;
   final int unitCount;
   final String acType;
   final double? rating;
@@ -88,6 +192,7 @@ class OrderModel {
   final double? latitude;
   final double? longitude;
   final List<ACUnitItem> units;
+  final List<TemuanModel> temuanList;
   bool isAccepted;
 
   OrderModel({
@@ -102,9 +207,13 @@ class OrderModel {
     required this.time,
     required this.price,
     this.totalBiaya = 0,
+    double? biayaUtama,
+    this.biayaTambahanTotal = 0,
+    double? biayaFinal,
     this.notes = '',
     this.landmark = '',
-    this.paymentMethod = '-',
+    this.paymentMethod = 'tunai',
+    this.statusPembayaran = 'belum_bayar',
     this.unitCount = 1,
     this.acType = '',
     this.rating,
@@ -112,8 +221,10 @@ class OrderModel {
     this.latitude,
     this.longitude,
     this.units = const [],
+    this.temuanList = const [],
     this.isAccepted = false,
-  });
+  })  : biayaUtama = biayaUtama ?? totalBiaya,
+        biayaFinal = biayaFinal ?? totalBiaya;
 
   factory OrderModel.empty() {
     return OrderModel(
@@ -130,6 +241,12 @@ class OrderModel {
 
   String get normalizedStatus => status.trim().toLowerCase();
 
+  bool get isWorking =>
+      normalizedStatus == 'dikerjakan' ||
+      normalizedStatus == 'sedang_dikerjakan' ||
+      normalizedStatus == 'proses' ||
+      normalizedStatus == 'in_progress';
+
   bool get isCompleted =>
       normalizedStatus == 'selesai' || normalizedStatus == 'completed';
 
@@ -138,6 +255,25 @@ class OrderModel {
       normalizedStatus == 'batal' ||
       normalizedStatus == 'cancelled' ||
       normalizedStatus == 'ditolak';
+
+  bool get isPaid {
+    final String s = statusPembayaran.trim().toLowerCase();
+    return s == 'lunas' ||
+        s == 'paid' ||
+        s == 'berhasil' ||
+        s == 'sudah_bayar' ||
+        s == 'settled' ||
+        s == 'terkonfirmasi';
+  }
+
+  bool get isCashPayment {
+    final String m = paymentMethod.trim().toLowerCase();
+    return m.isEmpty ||
+        m == '-' ||
+        m.contains('tunai') ||
+        m.contains('cash') ||
+        m.contains('cod');
+  }
 
   String get statusLabel {
     switch (normalizedStatus) {
@@ -407,6 +543,70 @@ class OrderModel {
     final double totalBiaya =
         double.tryParse(rawCost.toString().trim()) ?? 0.0;
 
+    final List<TemuanModel> parsedTemuan = <TemuanModel>[];
+    final dynamic rawTemuanList = json['temuan'] ??
+        json['temuan_tambahan'] ??
+        json['temuans'] ??
+        json['additional_findings'];
+    if (rawTemuanList is List) {
+      for (final t in rawTemuanList) {
+        if (t is Map<String, dynamic>) {
+          parsedTemuan.add(TemuanModel.fromJson(t));
+        } else if (t is Map) {
+          parsedTemuan.add(
+            TemuanModel.fromJson(Map<String, dynamic>.from(t)),
+          );
+        }
+      }
+    }
+
+    final double approvedTemuanSum = parsedTemuan
+        .where((t) => t.isApproved)
+        .fold<double>(0.0, (sum, t) => sum + t.estimasiBiaya);
+
+    final dynamic rawBiayaUtama = _firstNonEmpty([
+      json['biaya_utama'],
+      json['harga_layanan'],
+      json['biaya_dasar'],
+      json['estimasi_biaya'],
+      json['harga'],
+      layananMap?['harga_layanan'],
+      layananMap?['harga'],
+      layananMap?['harga_dasar'],
+    ]);
+    final double biayaUtama = rawBiayaUtama != null
+        ? (double.tryParse(rawBiayaUtama.toString().trim()) ?? totalBiaya)
+        : totalBiaya;
+
+    final dynamic rawBiayaTambahan = _firstNonEmpty([
+      json['biaya_tambahan_total'],
+      json['total_biaya_tambahan'],
+      json['biaya_tambahan'],
+    ]);
+    final double biayaTambahanTotal = rawBiayaTambahan != null
+        ? (double.tryParse(rawBiayaTambahan.toString().trim()) ??
+            approvedTemuanSum)
+        : approvedTemuanSum;
+
+    final dynamic rawBiayaFinal = _firstNonEmpty([
+      json['biaya_final'],
+      json['total_biaya'],
+      json['total_harga'],
+      json['biaya_total'],
+    ]);
+    double biayaFinal = rawBiayaFinal != null
+        ? (double.tryParse(rawBiayaFinal.toString().trim()) ?? 0.0)
+        : 0.0;
+    if (biayaFinal <= 0) {
+      biayaFinal = biayaUtama + biayaTambahanTotal;
+    }
+    if (biayaFinal <= 0) {
+      biayaFinal = totalBiaya;
+    }
+
+    final double displayCost =
+        biayaFinal > 0 ? biayaFinal : (totalBiaya > 0 ? totalBiaya : biayaUtama);
+
     final String status =
         (json['status'] ?? json['status_order'] ?? 'menunggu_teknisi')
             .toString()
@@ -429,9 +629,35 @@ class OrderModel {
     final String landmark =
         (json['patokan'] ?? json['landmark'] ?? '').toString().trim();
 
-    final String paymentMethod = (json['metode_pembayaran'] ??
-            json['payment_method'] ??
-            '-')
+    final Map<String, dynamic>? pembayaranMap =
+        json['pembayaran'] is Map<String, dynamic>
+            ? json['pembayaran'] as Map<String, dynamic>
+            : (json['payment'] is Map<String, dynamic>
+                ? json['payment'] as Map<String, dynamic>
+                : null);
+
+    final String paymentMethod = (_firstNonEmpty([
+              json['metode_pembayaran'],
+              json['payment_method'],
+              json['metode_bayar'],
+              pembayaranMap?['metode'],
+              pembayaranMap?['metode_pembayaran'],
+            ]) ??
+            'tunai')
+        .toString()
+        .trim();
+
+    final String statusPembayaran = (_firstNonEmpty([
+              json['status_pembayaran'],
+              json['payment_status'],
+              json['status_bayar'],
+              pembayaranMap?['status'],
+              pembayaranMap?['status_pembayaran'],
+              (json['is_paid'] == true || json['lunas'] == true)
+                  ? 'lunas'
+                  : null,
+            ]) ??
+            'belum_bayar')
         .toString()
         .trim();
 
@@ -476,11 +702,15 @@ class OrderModel {
       address: address.isNotEmpty ? address : '-',
       distance: (json['jarak'] ?? json['distance'] ?? '').toString().trim(),
       time: formatDateTimeDisplay(rawTime),
-      price: formatRupiah(totalBiaya),
-      totalBiaya: totalBiaya,
+      price: formatRupiah(displayCost),
+      totalBiaya: displayCost,
+      biayaUtama: biayaUtama,
+      biayaTambahanTotal: biayaTambahanTotal,
+      biayaFinal: biayaFinal,
       notes: notes,
       landmark: landmark,
-      paymentMethod: paymentMethod.isNotEmpty ? paymentMethod : '-',
+      paymentMethod: paymentMethod.isNotEmpty ? paymentMethod : 'tunai',
+      statusPembayaran: statusPembayaran,
       unitCount: unitCount,
       acType: acType,
       rating: rating,
@@ -488,6 +718,7 @@ class OrderModel {
       latitude: rawLat != null ? _parseDouble(rawLat) : null,
       longitude: rawLng != null ? _parseDouble(rawLng) : null,
       units: units,
+      temuanList: parsedTemuan,
       isAccepted: status.toLowerCase() != 'menunggu_teknisi',
     );
   }

@@ -4,6 +4,8 @@ import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
 import 'notification_screen.dart';
+import 'service_execution_screen.dart';
+import 'service_settlement_screen.dart';
 import 'technician_profile_screen.dart';
 import 'work_activity_screen.dart';
 
@@ -188,6 +190,17 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
       if (result.success) {
         _showSnackBar(result.message, isError: false);
         await _fetchDashboard(showLoading: false);
+        if (nextStatus == 'selesai' && mounted) {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ServiceSettlementScreen(order: order),
+            ),
+          );
+          if (mounted) {
+            await _fetchDashboard(showLoading: false);
+          }
+        }
       } else {
         _showSnackBar(result.message, isError: true);
       }
@@ -1029,8 +1042,48 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     ),
                   ],
                 ),
+                if (order.isWorking) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 40,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        _orderState.selectedOrder = order;
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ServiceExecutionScreen(order: order),
+                          ),
+                        );
+                        if (mounted) {
+                          await _fetchDashboard(showLoading: false);
+                        }
+                      },
+                      icon: const Icon(Icons.search_rounded, size: 16),
+                      label: Text(
+                        'Detail Pengerjaan & Catat Temuan',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(
+                          color: AppColors.primary,
+                          width: 1.2,
+                        ),
+                        backgroundColor: const Color(0xFFF0F9FF),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 if (actionLabel != null) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
                     height: 44,

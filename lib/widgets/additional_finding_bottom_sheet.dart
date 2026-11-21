@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/order_data.dart';
+import '../services/api_service.dart';
 import '../theme/app_colors.dart';
 
 class AdditionalFindingBottomSheet extends StatefulWidget {
-  final Function(String description, String price)? onSubmit;
+  final OrderModel order;
+  final VoidCallback? onCreated;
 
-  const AdditionalFindingBottomSheet({super.key, this.onSubmit});
+  const AdditionalFindingBottomSheet({
+    super.key,
+    required this.order,
+    this.onCreated,
+  });
 
   @override
   State<AdditionalFindingBottomSheet> createState() =>
@@ -14,56 +22,115 @@ class AdditionalFindingBottomSheet extends StatefulWidget {
 
 class _AdditionalFindingBottomSheetState
     extends State<AdditionalFindingBottomSheet> {
-  final TextEditingController _descController = TextEditingController(
-    text:
-        'Ditemukan kebocoran halus pada sambungan pipa outdoor & butuh flaring ulang.',
-  );
-  final TextEditingController _priceController =
-      TextEditingController(text: '150.000');
-  bool _hasPhoto = true;
+  final TextEditingController _descController = TextEditingController();
+  final TextEditingController _priceController = TextEditingController();
+  final TextEditingController _photoPathController = TextEditingController();
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
     _descController.dispose();
     _priceController.dispose();
+    _photoPathController.dispose();
     super.dispose();
   }
 
-  void _handleSubmit() {
-    if (_descController.text.trim().isEmpty) {
+  Future<void> _handleSubmit() async {
+    if (_isSubmitting) return;
+
+    final String desc = _descController.text.trim();
+    final String rawPrice =
+        _priceController.text.replaceAll(RegExp(r'[^0-9.]'), '').trim();
+    final double? price = double.tryParse(rawPrice);
+
+    if (desc.isEmpty) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Silakan masukkan deskripsi temuan kerusakan.'),
           backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
 
-    widget.onSubmit?.call(
-      _descController.text.trim(),
-      'Rp ${_priceController.text.trim()}',
-    );
-
-    Navigator.pop(context);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: const [
-            Icon(Icons.check_circle, color: Colors.white, size: 20),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Temuan tambahan berhasil dikirim ke aplikasi pelanggan!',
-              ),
-            ),
-          ],
+    if (price == null || price <= 0) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan masukkan nominal estimasi biaya yang valid.'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
         ),
-        backgroundColor: AppColors.success,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+      );
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      final result = await ApiService.createOrderTemuan(
+        orderId: widget.order.orderId,
+        deskripsi: desc,
+        estimasiBiaya: price.round(),
+        fotoBuktiPath: _photoPathController.text.trim().isNotEmpty
+            ? _photoPathController.text.trim()
+            : null,
+      );
+
+      if (!mounted) return;
+
+      if (result.success) {
+        widget.onCreated?.call();
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_outline,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(result.message)),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        Navigator.pop(context, true);
+      } else {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(result.message)),
+              ],
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   @override
@@ -113,7 +180,7 @@ class _AdditionalFindingBottomSheetState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Ajukan Temuan Tambahan',
+                          'Catat Temuan Tambahan',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.plusJakartaSans(
@@ -124,7 +191,7 @@ class _AdditionalFindingBottomSheetState
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Order #ORD-8821 • Ibu Ratna Dewi',
+                          '${widget.order.id} • ${widget.order.customerName}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.plusJakartaSans(
@@ -178,7 +245,7 @@ class _AdditionalFindingBottomSheetState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Temuan ini bersifat opsional dan memerlukan persetujuan pelanggan sebelum dikerjakan.',
+                        'Temuan kerusakan tambahan akan dikirim ke pelanggan untuk disetujui sebelum masuk ke tagihan akhir.',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -193,174 +260,9 @@ class _AdditionalFindingBottomSheetState
 
               const SizedBox(height: 18),
 
-              // Step 1: Foto Kondisi / Kerusakan
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '1. Foto Kondisi / Kerusakan *',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Wajib bukti fisik',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  children: [
-                    if (_hasPhoto) ...[
-                      Row(
-                        children: [
-                          Stack(
-                            children: [
-                              Container(
-                                width: 68,
-                                height: 68,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  image: const DecorationImage(
-                                    image: NetworkImage(
-                                      'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=300&auto=format&fit=crop&q=80',
-                                    ),
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                bottom: 4,
-                                right: 4,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.6),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    '1 Foto',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'IMG_2024_0821.jpg',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      _hasPhoto = false;
-                                    });
-                                  },
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.delete_outline,
-                                        size: 15,
-                                        color: AppColors.error,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'Hapus Foto',
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.error,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _hasPhoto = true;
-                          });
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Foto kerusakan dipilih dari galeri.'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.photo_library_outlined, size: 16),
-                        label: Text(
-                          _hasPhoto ? 'Ganti dari Galeri' : 'Pilih dari Galeri',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.textPrimary,
-                          side: const BorderSide(color: AppColors.border),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          backgroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 18),
-
-              // Step 2: Deskripsi Temuan
+              // 1. Deskripsi Kerusakan
               Text(
-                '2. Deskripsi Temuan *',
+                'Deskripsi Kerusakan *',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -383,7 +285,7 @@ class _AdditionalFindingBottomSheetState
                   ),
                   decoration: InputDecoration(
                     contentPadding: const EdgeInsets.all(12),
-                    hintText: 'Tuliskan kondisi fisik yang ditemukan...',
+                    hintText: 'Masukkan deskripsi temuan kerusakan tambahan...',
                     hintStyle: GoogleFonts.plusJakartaSans(
                       color: AppColors.textLight,
                       fontSize: 13,
@@ -392,20 +294,12 @@ class _AdditionalFindingBottomSheetState
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Tuliskan kondisi fisik yang ditemukan secara jelas untuk pelanggan.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  color: AppColors.textMuted,
-                ),
-              ),
 
               const SizedBox(height: 16),
 
-              // Step 3: Estimasi Biaya Tambahan
+              // 2. Estimasi Biaya Tambahan
               Text(
-                '3. Estimasi Biaya Tambahan *',
+                'Nominal Estimasi Biaya *',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -426,7 +320,7 @@ class _AdditionalFindingBottomSheetState
                       child: Text(
                         'Rp',
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: AppColors.primary,
                         ),
@@ -436,14 +330,24 @@ class _AdditionalFindingBottomSheetState
                       child: TextField(
                         controller: _priceController,
                         keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
                         ),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
+                          hintText: 'Masukkan nominal biaya (contoh: 50000)',
+                          hintStyle: GoogleFonts.plusJakartaSans(
+                            color: AppColors.textLight,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
                           border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(vertical: 12),
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 12),
                         ),
                       ),
                     ),
@@ -451,17 +355,83 @@ class _AdditionalFindingBottomSheetState
                 ),
               ),
 
+              const SizedBox(height: 16),
+
+              // 3. Foto Bukti (Opsional)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Foto Bukti Kerusakan',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    'Opsional',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: TextField(
+                  controller: _photoPathController,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    color: AppColors.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(
+                      Icons.photo_camera_outlined,
+                      size: 18,
+                      color: AppColors.textSecondary,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    hintText: 'Lampirkan path foto bukti (opsional)',
+                    hintStyle: GoogleFonts.plusJakartaSans(
+                      color: AppColors.textLight,
+                      fontSize: 12.5,
+                    ),
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 22),
 
-              // Kirim ke Pelanggan Button
+              // Submit Button
               SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton.icon(
-                  onPressed: _handleSubmit,
-                  icon: const Icon(Icons.send_rounded, size: 16),
+                  onPressed: _isSubmitting ? null : _handleSubmit,
+                  icon: _isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.send_rounded, size: 16),
                   label: Text(
-                    'Kirim ke Pelanggan',
+                    _isSubmitting ? 'Mengirim...' : 'Catat Temuan Tambahan',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
@@ -469,6 +439,8 @@ class _AdditionalFindingBottomSheetState
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
+                    disabledBackgroundColor:
+                        AppColors.primary.withValues(alpha: 0.6),
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(

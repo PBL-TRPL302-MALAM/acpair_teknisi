@@ -1,31 +1,182 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/order_data.dart';
+import '../services/api_service.dart';
 import '../theme/app_colors.dart';
 import 'service_success_screen.dart';
+import 'technician_home_screen.dart';
 
-class ServiceSettlementScreen extends StatelessWidget {
-  final String orderId;
-  final String customerName;
-  final String mainServiceTitle;
-  final String mainServicePrice;
-  final String additionalServiceTitle;
-  final String additionalServicePrice;
-  final String totalAmount;
+class ServiceSettlementScreen extends StatefulWidget {
+  final OrderModel? order;
 
-  const ServiceSettlementScreen({
-    super.key,
-    this.orderId = '#ORD-8821',
-    this.customerName = 'Ibu Ratna Dewi',
-    this.mainServiceTitle = 'Cuci AC Standar — 1 Unit',
-    this.mainServicePrice = 'Rp 75.000',
-    this.additionalServiceTitle =
-        'Kebocoran Halus Pipa Outdoor & Flaring Ulang',
-    this.additionalServicePrice = 'Rp 150.000',
-    this.totalAmount = 'Rp 225.000',
-  });
+  const ServiceSettlementScreen({super.key, this.order});
+
+  @override
+  State<ServiceSettlementScreen> createState() =>
+      _ServiceSettlementScreenState();
+}
+
+class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
+  late OrderModel _order;
+  List<TemuanModel> _temuanList = <TemuanModel>[];
+  bool _isLoading = false;
+  bool _isConfirmingPayment = false;
+  bool _isPaid = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _order = widget.order ?? OrderState().incomingOrder;
+    _temuanList = List<TemuanModel>.from(_order.temuanList);
+    _isPaid = _order.isPaid;
+    _refreshSettlementData(showLoading: true);
+  }
+
+  double get _biayaUtama => _order.biayaUtama;
+
+  double get _biayaTambahanTotal {
+    if (_order.biayaTambahanTotal > 0) return _order.biayaTambahanTotal;
+    return _temuanList
+        .where((t) => t.isApproved)
+        .fold<double>(0.0, (sum, t) => sum + t.estimasiBiaya);
+  }
+
+  double get _biayaFinal {
+    final double sum = _biayaUtama + _biayaTambahanTotal;
+    if (_order.biayaFinal >= sum && _order.biayaFinal > 0) {
+      return _order.biayaFinal;
+    }
+    return sum > 0 ? sum : _order.totalBiaya;
+  }
+
+  Future<void> _refreshSettlementData({bool showLoading = false}) async {
+    if (_order.orderId <= 0) return;
+
+    if (showLoading && mounted) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
+
+    final results = await Future.wait([
+      ApiService.getOrderDetail(orderId: _order.orderId),
+      ApiService.getOrderTemuan(orderId: _order.orderId),
+    ]);
+
+    if (!mounted) return;
+
+    final detailResult = results[0];
+    final temuanResult = results[1];
+
+    if (detailResult.success && detailResult.data != null) {
+      _order = OrderModel.fromJson(detailResult.data!);
+      OrderState().selectedOrder = _order;
+      if (_order.isPaid) {
+        _isPaid = true;
+      }
+    }
+
+    if (temuanResult.success && temuanResult.data != null) {
+      final dynamic rawItems = temuanResult.data!['items'];
+      final List<TemuanModel> parsed = <TemuanModel>[];
+      if (rawItems is List) {
+        for (final item in rawItems) {
+          if (item is Map<String, dynamic>) {
+            parsed.add(TemuanModel.fromJson(item));
+          } else if (item is Map) {
+            parsed.add(
+              TemuanModel.fromJson(Map<String, dynamic>.from(item)),
+            );
+          }
+        }
+      }
+      _temuanList = parsed;
+    }
+
+    setState(() {
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _handleConfirmCashPayment() async {
+    if (_isConfirmingPayment || _order.orderId <= 0) return;
+
+    setState(() {
+      _isConfirmingPayment = true;
+    });
+
+    try {
+      final result = await ApiService.konfirmasiPembayaranTunai(
+        orderId: _order.orderId,
+        metode: 'tunai',
+      );
+
+      if (!mounted) return;
+
+      if (result.success) {
+        setState(() {
+          _isPaid = true;
+        });
+        await _refreshSettlementData(showLoading: false);
+        await ApiService.getDashboard().then((dash) {
+          if (dash.success && dash.data != null) {
+            OrderState().applyDashboardData(dash.data!);
+          }
+        });
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_outline,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(result.message)),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(result.message)),
+              ],
+            ),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isConfirmingPayment = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final List<TemuanModel> approvedTemuan =
+        _temuanList.where((t) => t.isApproved).toList();
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -34,13 +185,13 @@ class ServiceSettlementScreen extends StatelessWidget {
         scrolledUnderElevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.pop(context, true),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Tandai Servis Selesai',
+              'Rincian Tagihan & Pembayaran',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -49,7 +200,7 @@ class ServiceSettlementScreen extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              'Order ID $orderId',
+              'Order ID ${_order.id} • ${_order.statusLabel}',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
@@ -58,37 +209,61 @@ class ServiceSettlementScreen extends StatelessWidget {
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Segarkan Tagihan',
+            onPressed: () => _refreshSettlementData(showLoading: true),
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: AppColors.primary,
+            ),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(color: AppColors.border, height: 1),
         ),
       ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Customer Row & Notice
-            _buildCustomerHeader(),
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () => _refreshSettlementData(showLoading: false),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_isLoading) ...[
+                const LinearProgressIndicator(
+                  color: AppColors.primary,
+                  backgroundColor: Color(0xFFE0F2FE),
+                ),
+                const SizedBox(height: 12),
+              ],
 
-            const SizedBox(height: 16),
+              // 1. Customer Row & Notice
+              _buildCustomerHeader(),
 
-            // Card 1: Pekerjaan Selesai
-            _buildCompletedJobsCard(),
+              const SizedBox(height: 16),
 
-            const SizedBox(height: 16),
+              // 2. Rincian Pekerjaan Selesai
+              _buildCompletedJobsCard(approvedTemuan),
 
-            // Card 2: Rincian Transparan Tagihan
-            _buildBillingDetailsCard(),
+              const SizedBox(height: 16),
 
-            const SizedBox(height: 16),
+              // 3. Rincian Tagihan (biaya_utama, biaya_tambahan_total, biaya_final)
+              _buildBillingDetailsCard(),
 
-            // Card 3: Metode Pembayaran: Qris
-            _buildPaymentMethodCard(),
+              const SizedBox(height: 16),
 
-            const SizedBox(height: 20),
-          ],
+              // 4. Metode & Konfirmasi Pembayaran Tunai
+              _buildPaymentMethodCard(),
+
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
       ),
       bottomNavigationBar: _buildBottomActionBar(context),
@@ -96,55 +271,69 @@ class ServiceSettlementScreen extends StatelessWidget {
   }
 
   Widget _buildCustomerHeader() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(
-              Icons.person_outline_rounded,
-              size: 18,
-              color: AppColors.primary,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              customerName,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.person_outline_rounded,
+                size: 18,
+                color: AppColors.primary,
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Pastikan seluruh pekerjaan fisik dan pelunasan telah diverifikasi sebelum menutup pesanan.',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w400,
-            color: AppColors.textSecondary,
-            height: 1.4,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _order.customerName,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.location_on_outlined,
+                size: 15,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _order.address,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildCompletedJobsCard() {
+  Widget _buildCompletedJobsCard(List<TemuanModel> approvedTemuan) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,9 +356,9 @@ class ServiceSettlementScreen extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Job 1: Layanan Utama
+          // Layanan Utama
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -177,165 +366,100 @@ class ServiceSettlementScreen extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE0E7FF),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'Utama',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF4338CA),
-                        ),
-                      ),
-                    ),
-                    Text(
-                      mainServicePrice,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  mainServiceTitle,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.ac_unit_rounded,
-                      size: 14,
-                      color: AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Daikin Inverter 1.5 PK • Ruang Tamu Lt. 1',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 10),
-
-          // Job 2: Tambahan Disetujui
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFBAE6FD)),
-            ),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Container(
-                  width: 3.5,
-                  height: 60,
-                  margin: const EdgeInsets.only(right: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE0F2FE),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'Tambahan Disetujui',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF0284C7),
-                              ),
-                            ),
-                          ),
-                          Text(
-                            additionalServicePrice,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
                       Text(
-                        additionalServiceTitle,
+                        'Layanan Utama',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _order.serviceTitle,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.build_circle_outlined,
-                            size: 14,
-                            color: AppColors.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Potong flare sambungan aus, vakum uji & pengetatan mur',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11.5,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
                     ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  OrderModel.formatRupiah(_biayaUtama),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],
             ),
           ),
+
+          if (approvedTemuan.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ...approvedTemuan.map(
+              (t) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0F9FF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBAE6FD)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Temuan Tambahan (Disetujui)',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0284C7),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              t.deskripsi,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        t.formattedPrice,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -348,55 +472,35 @@ class ServiceSettlementScreen extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Rincian Transparan Tagihan',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              Text(
-                '2 Item Pekerjaan',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
+          Text(
+            'Rincian Tagihan Servis',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
           ),
           const SizedBox(height: 14),
 
-          // Row 1
+          // 1. biaya_utama
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Layanan Pokok (Cuci AC 1.5 PK)',
+                'Biaya Utama',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12.5,
                   color: AppColors.textSecondary,
                 ),
               ),
               Text(
-                mainServicePrice,
+                OrderModel.formatRupiah(_biayaUtama),
                 style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
@@ -404,27 +508,23 @@ class ServiceSettlementScreen extends StatelessWidget {
             ],
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
 
-          // Row 2
+          // 2. biaya_tambahan_total
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  'Tambahan Disetujui (Perbaikan Pipa & Flaring)',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12.5,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
               Text(
-                additionalServicePrice,
+                'Biaya Tambahan Total',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              Text(
+                OrderModel.formatRupiah(_biayaTambahanTotal),
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
@@ -436,69 +536,37 @@ class ServiceSettlementScreen extends StatelessWidget {
           const Divider(height: 1, color: AppColors.border),
           const SizedBox(height: 14),
 
-          // Total Section
+          // 3. biaya_final
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'TOTAL BIAYA TAGIHAN',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textSecondary,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE0F2FE),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            'Final',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF0284C7),
-                            ),
-                          ),
-                        ),
-                      ],
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'BIAYA FINAL (TOTAL TAGIHAN)',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textSecondary,
+                      letterSpacing: 0.4,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Sudah termasuk jasa & garansi servis 14 hari',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Total yang harus dibayarkan pelanggan',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      color: AppColors.textMuted,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
               Text(
-                totalAmount,
+                OrderModel.formatRupiah(_biayaFinal),
                 style: GoogleFonts.plusJakartaSans(
-                  fontSize: 22,
+                  fontSize: 20,
                   fontWeight: FontWeight.w800,
                   color: AppColors.primary,
                 ),
@@ -511,25 +579,21 @@ class ServiceSettlementScreen extends StatelessWidget {
   }
 
   Widget _buildPaymentMethodCard() {
+    final bool isCash = _order.isCashPayment;
+    final String methodDisplay =
+        isCash ? 'Tunai (Cash)' : _order.paymentMethod.toUpperCase();
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 width: 42,
@@ -538,10 +602,12 @@ class ServiceSettlementScreen extends StatelessWidget {
                   color: const Color(0xFFE0F2FE),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
-                  Icons.qr_code_2_rounded,
+                child: Icon(
+                  isCash
+                      ? Icons.payments_outlined
+                      : Icons.qr_code_2_rounded,
                   color: AppColors.primary,
-                  size: 24,
+                  size: 22,
                 ),
               ),
               const SizedBox(width: 12),
@@ -549,49 +615,25 @@ class ServiceSettlementScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Metode Pembayaran: Qris',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            'Di Lokasi',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      'Metode Pembayaran: $methodDisplay',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Pelanggan membayar langsung secara Qris kepada teknisi di lokasi pengerjaan.',
+                      _isPaid
+                          ? 'Status Pembayaran: Lunas'
+                          : 'Status Pembayaran: Belum Lunas',
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        color: AppColors.textSecondary,
-                        height: 1.35,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _isPaid
+                            ? const Color(0xFF047857)
+                            : const Color(0xFFB45309),
                       ),
                     ),
                   ],
@@ -599,144 +641,94 @@ class ServiceSettlementScreen extends StatelessWidget {
               ),
             ],
           ),
-
           const SizedBox(height: 14),
-
-          // Verification Box (Green/Mint Tinted)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF0FDF4),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF86EFAC)),
+          if (_isPaid)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0FDF4),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF86EFAC)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    color: Color(0xFF047857),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Pembayaran sebesar ${OrderModel.formatRupiah(_biayaFinal)} telah dikonfirmasi lunas.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF065F46),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (isCash) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Text(
+                'Terima uang tunai sebesar ${OrderModel.formatRupiah(_biayaFinal)} dari pelanggan, lalu tekan tombol konfirmasi di bawah ini.',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12,
+                  color: const Color(0xFF92400E),
+                  height: 1.35,
+                ),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 26,
-                      height: 26,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF047857),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.check,
-                        color: Colors.white,
-                        size: 16,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Pembayaran Diterima dari Pelanggan Sebesar $totalAmount',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF065F46),
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Pastikan notifikasi saldo QRIS telah terverifikasi sebelum menyelesaikan servis.',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11.5,
-                              color: const Color(0xFF047857),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 10),
-
-                // Status Strip
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDCFCE7),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF047857),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'Pembayaran Berhasil / Sudah Dibayar',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: const Color(0xFF047857),
-                                ),
-                              ),
-                            ),
-                          ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton.icon(
+                onPressed:
+                    _isConfirmingPayment ? null : _handleConfirmCashPayment,
+                icon: _isConfirmingPayment
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: Colors.white,
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Lunas (Pas)',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF047857),
-                        ),
-                      ),
-                    ],
+                      )
+                    : const Icon(Icons.payments_rounded, size: 18),
+                label: Text(
+                  _isConfirmingPayment
+                      ? 'Mengonfirmasi...'
+                      : 'Konfirmasi Pembayaran Tunai',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-
-                const SizedBox(height: 10),
-
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.account_balance_wallet_outlined,
-                      size: 15,
-                      color: Color(0xFF047857),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Konfirmasi ini otomatis mencatat setoran transaksi tunai ke pembukuan saldo sistem AcPair.',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11,
-                          color: const Color(0xFF065F46),
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                  ],
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  disabledBackgroundColor:
+                      AppColors.success.withValues(alpha: 0.6),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -759,54 +751,81 @@ class ServiceSettlementScreen extends StatelessWidget {
         ],
       ),
       child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: Row(
           children: [
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ServiceSuccessScreen(
-                        orderId: orderId,
-                        customerName: customerName,
-                        totalAmount: totalAmount,
-                        mainServiceTitle: mainServiceTitle,
-                        mainServicePrice: mainServicePrice,
-                        additionalServiceTitle: additionalServiceTitle,
-                        additionalServicePrice: additionalServicePrice,
+            Expanded(
+              child: SizedBox(
+                height: 46,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const TechnicianHomeScreen(),
                       ),
+                      (route) => false,
+                    );
+                  },
+                  icon: const Icon(Icons.home_outlined, size: 18),
+                  label: Text(
+                    'Ke Beranda',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.check_circle_rounded, size: 18),
-                label: Text(
-                  'Tandai Servis Selesai',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
                   ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.textPrimary,
+                    side: const BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              "Status pesanan akan diperbarui menjadi 'Selesai' dan invoice digital dikirim ke pelanggan.",
-              textAlign: TextAlign.center,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 11,
-                color: AppColors.textMuted,
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: 46,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ServiceSuccessScreen(
+                          orderId: _order.id,
+                          customerName: _order.customerName,
+                          totalAmount: OrderModel.formatRupiah(_biayaFinal),
+                          mainServiceTitle: _order.serviceTitle,
+                          mainServicePrice:
+                              OrderModel.formatRupiah(_biayaUtama),
+                          additionalServiceTitle: _biayaTambahanTotal > 0
+                              ? 'Total Temuan Tambahan'
+                              : '-',
+                          additionalServicePrice:
+                              OrderModel.formatRupiah(_biayaTambahanTotal),
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                  label: Text(
+                    'Lihat Bukti Selesai',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],

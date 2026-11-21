@@ -115,9 +115,6 @@ class ApiService {
   }
 
   /// POST /auth/register/teknisi
-  /// Jika [dokumenVerifikasiPath] diisi dan file tersedia, dikirim sebagai
-  /// multipart field `dokumen_verifikasi`. Jika tidak dipilih, tetap mengirim
-  /// data teks pendaftaran tanpa memblokir proses registrasi.
   static Future<ApiResponse> registerTeknisi({
     required String nama,
     required String noTelepon,
@@ -242,7 +239,7 @@ class ApiService {
                 '')
             .toString();
 
-        Map<String, dynamic> userMap = _asMap(dataMap['teknisi']) ??
+        final Map<String, dynamic> userMap = _asMap(dataMap['teknisi']) ??
             _asMap(dataMap['user']) ??
             _asMap(body['teknisi']) ??
             _asMap(body['user']) ??
@@ -294,7 +291,6 @@ class ApiService {
           fallback: 0.0,
         );
 
-        // Simpan token dan data teknisi ke SharedPreferences
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('token', token);
         await prefs.setInt('id', id);
@@ -476,7 +472,6 @@ class ApiService {
         fallback: riwayatPesanan.length,
       );
 
-      // Sinkronkan data profil terbaru ke SharedPreferences
       await prefs.setString('nama', nama);
       await prefs.setString('no_telepon', noTelepon);
       await prefs.setString('status_ketersediaan', statusKetersediaan);
@@ -519,8 +514,6 @@ class ApiService {
     }
   }
 
-  /// Fallback opsional untuk mengambil daftar riwayat pesanan jika tidak
-  /// disertakan di payload dashboard.
   static Future<List<dynamic>> _fetchFallbackRiwayat({
     required int teknisiId,
     required String token,
@@ -552,9 +545,7 @@ class ApiService {
                 status == 'cancelled';
           }).toList();
         }
-      } catch (_) {
-        // Abaikan jika endpoint fallback tidak tersedia
-      }
+      } catch (_) {}
     }
     return <dynamic>[];
   }
@@ -704,7 +695,6 @@ class ApiService {
   }
 
   /// PATCH /orders/{id}/status
-  /// Status bertahap: `menuju_lokasi`, `dikerjakan`, `selesai`
   static Future<ApiResponse> updateOrderStatus({
     required int orderId,
     required String status,
@@ -760,6 +750,305 @@ class ApiService {
         message: _extractErrorMessage(
           body,
           'Gagal memperbarui status pesanan (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// GET /orders/{id}/temuan
+  static Future<ApiResponse> getOrderTemuan({required int orderId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final String authToken = prefs.getString('token') ?? '';
+    final uri = Uri.parse('$baseUrl/orders/$orderId/temuan');
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        final dynamic rawData = body['data'];
+        List<dynamic> items = <dynamic>[];
+        if (rawData is List) {
+          items = rawData;
+        } else if (rawData is Map) {
+          items = _asList(
+            rawData['temuan'] ??
+                rawData['temuans'] ??
+                rawData['items'] ??
+                rawData['data'],
+          );
+        } else {
+          items = _asList(body['temuan'] ?? body['temuans'] ?? body['items']);
+        }
+
+        return ApiResponse(
+          success: true,
+          message:
+              (body['message'] ?? 'Daftar temuan berhasil dimuat.').toString(),
+          data: {
+            'items': items,
+            'raw': body,
+          },
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memuat daftar temuan (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// POST /orders/{id}/temuan
+  static Future<ApiResponse> createOrderTemuan({
+    required int orderId,
+    required String deskripsi,
+    required num estimasiBiaya,
+    int? teknisiId,
+    String? fotoBuktiPath,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedTeknisiId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedTeknisiId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/orders/$orderId/temuan');
+    final String trimmedPath = (fotoBuktiPath ?? '').trim();
+    final bool hasFile = !kIsWeb &&
+        trimmedPath.isNotEmpty &&
+        File(trimmedPath).existsSync();
+
+    try {
+      final http.Response response;
+      if (hasFile) {
+        final request = http.MultipartRequest('POST', uri)
+          ..headers['Accept'] = 'application/json';
+        if (authToken.isNotEmpty) {
+          request.headers['Authorization'] = 'Bearer $authToken';
+        }
+        request.fields['teknisi_id'] = resolvedTeknisiId.toString();
+        request.fields['deskripsi'] = deskripsi.trim();
+        request.fields['estimasi_biaya'] = estimasiBiaya.toString();
+        request.files.add(
+          await http.MultipartFile.fromPath('foto_bukti', trimmedPath),
+        );
+        final streamed = await request.send().timeout(_timeout);
+        response = await http.Response.fromStream(streamed);
+      } else {
+        response = await http
+            .post(
+              uri,
+              headers: _headers(token: authToken),
+              body: jsonEncode({
+                'teknisi_id': resolvedTeknisiId,
+                'deskripsi': deskripsi.trim(),
+                'estimasi_biaya': estimasiBiaya,
+              }),
+            )
+            .timeout(_timeout);
+      }
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        return ApiResponse(
+          success: true,
+          message: (body['message'] ??
+                  'Temuan kerusakan tambahan berhasil dicatat.')
+              .toString(),
+          data: _asMap(body['data']) ?? body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal mencatat temuan tambahan (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// GET /orders/{id} (dengan fallback dari GET /teknisi/{id}/dashboard)
+  static Future<ApiResponse> getOrderDetail({required int orderId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final String authToken = prefs.getString('token') ?? '';
+    final uri = Uri.parse('$baseUrl/orders/$orderId');
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(const Duration(seconds: 10));
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        final Map<String, dynamic> dataMap = _asMap(body['data']) ??
+            _asMap(body['order']) ??
+            body;
+        final Map<String, dynamic> orderMap =
+            _asMap(dataMap['order']) ?? dataMap;
+        if (orderMap.containsKey('id') ||
+            orderMap.containsKey('biaya_utama') ||
+            orderMap.containsKey('biaya_final')) {
+          return ApiResponse(
+            success: true,
+            message:
+                (body['message'] ?? 'Detail pesanan berhasil dimuat.').toString(),
+            data: orderMap,
+            statusCode: response.statusCode,
+          );
+        }
+      }
+    } catch (_) {}
+
+    final dashboardResult = await getDashboard();
+    if (dashboardResult.success && dashboardResult.data != null) {
+      final List<dynamic> allOrders = <dynamic>[
+        ..._asList(dashboardResult.data!['pesanan_aktif']),
+        ..._asList(dashboardResult.data!['riwayat_pesanan']),
+        ..._asList(dashboardResult.data!['pesanan_tersedia']),
+      ];
+      for (final raw in allOrders) {
+        final map = _asMap(raw);
+        if (map != null &&
+            _toInt(map['id'] ?? map['order_id']) == orderId) {
+          return ApiResponse(
+            success: true,
+            message: 'Detail pesanan dimuat.',
+            data: map,
+          );
+        }
+      }
+    }
+
+    return const ApiResponse(
+      success: false,
+      message: 'Detail pesanan tidak ditemukan.',
+    );
+  }
+
+  /// POST /orders/{id}/bayar
+  static Future<ApiResponse> konfirmasiPembayaranTunai({
+    required int orderId,
+    int? teknisiId,
+    String metode = 'tunai',
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedTeknisiId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedTeknisiId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/orders/$orderId/bayar');
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(token: authToken),
+            body: jsonEncode({
+              'metode': metode,
+              'metode_pembayaran': metode,
+              'dikonfirmasi_oleh': resolvedTeknisiId,
+              'teknisi_id': resolvedTeknisiId,
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        return ApiResponse(
+          success: true,
+          message: (body['message'] ??
+                  'Pembayaran tunai berhasil dikonfirmasi.')
+              .toString(),
+          data: _asMap(body['data']) ?? body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal mengonfirmasi pembayaran (kode ${response.statusCode}).',
         ),
         data: body,
         statusCode: response.statusCode,

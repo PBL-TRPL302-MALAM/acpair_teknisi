@@ -3,6 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
+import 'service_execution_screen.dart';
+import 'service_settlement_screen.dart';
 import 'technician_home_screen.dart';
 import 'technician_profile_screen.dart';
 
@@ -107,6 +109,17 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
       if (result.success) {
         _showSnackBar(result.message, isError: false);
         await _fetchDashboard(showLoading: false);
+        if (nextStatus == 'selesai' && mounted) {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ServiceSettlementScreen(order: order),
+            ),
+          );
+          if (mounted) {
+            await _fetchDashboard(showLoading: false);
+          }
+        }
       } else {
         _showSnackBar(result.message, isError: true);
       }
@@ -852,6 +865,43 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                 ),
             ],
           ),
+          if (order.isWorking) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 38,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  _orderState.selectedOrder = order;
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ServiceExecutionScreen(order: order),
+                    ),
+                  );
+                  if (mounted) {
+                    await _fetchDashboard(showLoading: false);
+                  }
+                },
+                icon: const Icon(Icons.search_rounded, size: 15),
+                label: Text(
+                  'Detail Pengerjaan & Catat Temuan',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.primary, width: 1.2),
+                  backgroundColor: const Color(0xFFF0F9FF),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1296,6 +1346,42 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+          ],
+          if (order.isCompleted) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 36,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  _orderState.selectedOrder = order;
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ServiceSettlementScreen(order: order),
+                    ),
+                  );
+                  if (mounted) {
+                    await _fetchDashboard(showLoading: false);
+                  }
+                },
+                icon: const Icon(Icons.receipt_long_rounded, size: 15),
+                label: Text(
+                  'Rincian Tagihan & Pembayaran',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.border),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
               ),
             ),
           ],
