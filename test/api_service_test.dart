@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:acpair_teknisi/models/order_data.dart';
 import 'package:acpair_teknisi/models/technician_state.dart';
 import 'package:acpair_teknisi/services/api_service.dart';
@@ -15,6 +16,30 @@ void main() {
 
     test('baseUrl points to Laravel API on Android emulator', () {
       expect(ApiService.baseUrl, 'http://10.0.2.2:8000/api');
+    });
+
+    test('hasActiveSession and clearSession manage SharedPreferences session', () async {
+      SharedPreferences.setMockInitialValues({});
+      expect(await ApiService.hasActiveSession(), isFalse);
+      expect(await ApiService.getSavedSession(), isNull);
+
+      SharedPreferences.setMockInitialValues({
+        'token': 'test_token_123',
+        'id': 5,
+        'user_id': 5,
+        'nama': 'Teknisi Aktif',
+        'no_telepon': '081234567890',
+        'status_ketersediaan': 'online',
+      });
+      expect(await ApiService.hasActiveSession(), isTrue);
+      final saved = await ApiService.getSavedSession();
+      expect(saved, isNotNull);
+      expect(saved!['id'], 5);
+      expect(saved['token'], 'test_token_123');
+
+      await ApiService.clearSession();
+      expect(await ApiService.hasActiveSession(), isFalse);
+      expect(await ApiService.getSavedSession(), isNull);
     });
   });
 
@@ -206,6 +231,45 @@ void main() {
       expect(state.pesananTersedia.length, 1);
       expect(state.pesananAktif.length, 1);
       expect(state.riwayatPesanan, isEmpty);
+      expect(state.hasActiveOrder, isTrue);
+    });
+
+    test('filters completed and cancelled orders out of pesananAktif into riwayatPesanan', () {
+      final state = OrderState();
+      state.clearTechnicianSession();
+      state.applyDashboardData({
+        'id': 7,
+        'nama': 'Teknisi Uji',
+        'status_ketersediaan': 'online',
+        'jumlah_proses': 2,
+        'pesanan_aktif': [
+          {
+            'id': 6,
+            'kode_order': 'ORD-6',
+            'status': 'selesai',
+            'nama_pelanggan': 'Pelanggan 6',
+            'nama_layanan': 'Cuci AC',
+            'alamat_detail': 'Jl. A',
+            'biaya_final': '75000.00',
+          },
+          {
+            'id': 7,
+            'kode_order': 'ORD-7',
+            'status': 'dibatalkan',
+            'nama_pelanggan': 'Pelanggan 7',
+            'nama_layanan': 'Isi Freon',
+            'alamat_detail': 'Jl. B',
+            'estimasi_biaya': '100000.00',
+          },
+        ],
+        'riwayat_pesanan': [],
+      });
+
+      expect(state.pesananAktif, isEmpty);
+      expect(state.hasActiveOrder, isFalse);
+      expect(state.jumlahProses, 0);
+      expect(state.riwayatPesanan.length, 2);
+      expect(state.jumlahSelesai, 1);
     });
   });
 }

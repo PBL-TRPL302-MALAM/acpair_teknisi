@@ -241,6 +241,18 @@ class OrderModel {
 
   String get normalizedStatus => status.trim().toLowerCase();
 
+  bool get isActiveRunning =>
+      normalizedStatus == 'diterima' ||
+      normalizedStatus == 'dikonfirmasi' ||
+      normalizedStatus == 'assigned' ||
+      normalizedStatus == 'menuju_lokasi' ||
+      normalizedStatus == 'otw' ||
+      normalizedStatus == 'dalam_perjalanan' ||
+      normalizedStatus == 'dikerjakan' ||
+      normalizedStatus == 'sedang_dikerjakan' ||
+      normalizedStatus == 'proses' ||
+      normalizedStatus == 'in_progress';
+
   bool get isWorking =>
       normalizedStatus == 'dikerjakan' ||
       normalizedStatus == 'sedang_dikerjakan' ||
@@ -849,22 +861,41 @@ class OrderState extends ChangeNotifier {
       data['riwayat_pesanan'],
     );
 
+    final List<OrderModel> activeRunning = <OrderModel>[];
+    final List<OrderModel> mergedHistory = List<OrderModel>.from(parsedRiwayat);
+
+    for (final order in parsedAktif) {
+      if (order.isActiveRunning) {
+        activeRunning.add(order);
+      } else if (order.isCompleted || order.isCancelled) {
+        final bool alreadyInHistory = mergedHistory.any(
+          (h) =>
+              (order.orderId > 0 && h.orderId == order.orderId) ||
+              (order.orderId == 0 && h.id == order.id),
+        );
+        if (!alreadyInHistory) {
+          mergedHistory.add(order);
+        }
+      }
+    }
+
     pesananTersedia = parsedTersedia;
-    pesananAktif = parsedAktif;
-    riwayatPesanan = parsedRiwayat;
+    pesananAktif = activeRunning;
+    riwayatPesanan = mergedHistory;
 
     jumlahPesananMasuk = OrderModel._parseInt(
       data['jumlah_pesanan_masuk'],
       fallback: parsedTersedia.length,
     );
-    jumlahProses = OrderModel._parseInt(
-      data['jumlah_proses'],
-      fallback: parsedAktif.length,
-    );
-    jumlahSelesai = OrderModel._parseInt(
+    jumlahProses = activeRunning.length;
+    final int completedInHistory =
+        mergedHistory.where((o) => o.isCompleted).length;
+    final int apiSelesai = OrderModel._parseInt(
       data['jumlah_selesai'],
-      fallback: parsedRiwayat.where((o) => o.isCompleted).length,
+      fallback: completedInHistory,
     );
+    jumlahSelesai =
+        apiSelesai > completedInHistory ? apiSelesai : completedInHistory;
 
     notifyListeners();
   }

@@ -60,6 +60,13 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
   }
 
   Future<void> _handleAcceptOrder(OrderModel order) async {
+    if (_orderState.hasActiveOrder) {
+      _showSnackBar(
+        'Selesaikan pesanan aktif terlebih dahulu sebelum menerima pesanan baru.',
+        isError: true,
+      );
+      return;
+    }
     if (order.orderId <= 0 || _processingOrderIds.contains(order.orderId)) {
       return;
     }
@@ -479,6 +486,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
 
   Widget _buildIncomingOrderCard(OrderModel order) {
     final bool isBusy = _processingOrderIds.contains(order.orderId);
+    final bool hasActiveOrder = _orderState.hasActiveOrder;
 
     return Container(
       decoration: BoxDecoration(
@@ -631,12 +639,48 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
+                      if (hasActiveOrder) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFFDE68A)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.info_outline_rounded,
+                                size: 15,
+                                color: Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Selesaikan pesanan aktif terlebih dahulu sebelum menerima pesanan baru.',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       SizedBox(
                         width: double.infinity,
                         height: 40,
                         child: ElevatedButton.icon(
-                          onPressed:
-                              isBusy ? null : () => _handleAcceptOrder(order),
+                          onPressed: (isBusy || hasActiveOrder)
+                              ? null
+                              : () => _handleAcceptOrder(order),
                           icon: isBusy
                               ? const SizedBox(
                                   width: 15,
@@ -659,6 +703,12 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                           ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
+                            disabledBackgroundColor: hasActiveOrder
+                                ? const Color(0xFFE2E8F0)
+                                : AppColors.primary.withValues(alpha: 0.6),
+                            disabledForegroundColor: hasActiveOrder
+                                ? AppColors.textSecondary
+                                : Colors.white,
                             foregroundColor: Colors.white,
                             elevation: 0,
                             shape: RoundedRectangleBorder(

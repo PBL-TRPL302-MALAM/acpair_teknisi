@@ -232,12 +232,13 @@ class ApiService {
         final Map<String, dynamic> dataMap =
             _asMap(body['data']) ?? <String, dynamic>{};
 
-        final String token = (body['token'] ??
+        final String rawToken = (body['token'] ??
                 body['access_token'] ??
                 dataMap['token'] ??
                 dataMap['access_token'] ??
                 '')
-            .toString();
+            .toString()
+            .trim();
 
         final Map<String, dynamic> userMap = _asMap(dataMap['teknisi']) ??
             _asMap(dataMap['user']) ??
@@ -252,6 +253,9 @@ class ApiService {
         final int id = _toInt(
           nestedTeknisi?['id'] ?? userMap['teknisi_id'] ?? userMap['id'],
         );
+
+        final String token =
+            rawToken.isNotEmpty ? rawToken : (id > 0 ? 'teknisi_session_$id' : '');
 
         final String nama = (userMap['nama'] ??
                 userMap['name'] ??
@@ -294,6 +298,7 @@ class ApiService {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('token', token);
         await prefs.setInt('id', id);
+        await prefs.setInt('user_id', id);
         await prefs.setString('nama', nama);
         await prefs.setString('no_telepon', savedPhone);
         await prefs.setString('status_ketersediaan', statusKetersediaan);
@@ -1067,16 +1072,28 @@ class ApiService {
     }
   }
 
+  /// Mengecek apakah sesi masuk teknisi (`token` serta `id` / `user_id`) sudah ada dan tidak kosong
+  static Future<bool> hasActiveSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String token = (prefs.getString('token') ?? '').trim();
+    final dynamic rawId = prefs.get('id') ?? prefs.get('user_id');
+    final int id = _toInt(rawId);
+    final String idStr = (rawId?.toString() ?? '').trim();
+    return token.isNotEmpty && (id > 0 || (idStr.isNotEmpty && idStr != '0'));
+  }
+
   /// Ambil data sesi teknisi tersimpan di SharedPreferences
   static Future<Map<String, dynamic>?> getSavedSession() async {
     final prefs = await SharedPreferences.getInstance();
-    final int? id = prefs.getInt('id');
+    final String token = (prefs.getString('token') ?? '').trim();
+    final dynamic rawId = prefs.get('id') ?? prefs.get('user_id');
+    final int id = _toInt(rawId);
     final String? nama = prefs.getString('nama');
-    if (id == null && nama == null) return null;
+    if (token.isEmpty || id <= 0) return null;
 
     return {
-      'token': prefs.getString('token') ?? '',
-      'id': id ?? 0,
+      'token': token,
+      'id': id,
       'nama': nama ?? 'Teknisi',
       'no_telepon': prefs.getString('no_telepon') ?? '',
       'status_ketersediaan': prefs.getString('status_ketersediaan') ?? 'offline',
@@ -1091,6 +1108,7 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('token');
     await prefs.remove('id');
+    await prefs.remove('user_id');
     await prefs.remove('nama');
     await prefs.remove('no_telepon');
     await prefs.remove('status_ketersediaan');

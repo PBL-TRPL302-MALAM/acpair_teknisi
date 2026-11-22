@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
-import 'login_screen.dart';
 import 'technician_home_screen.dart';
 import 'work_activity_screen.dart';
 
@@ -113,12 +112,30 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
+
+              final session = await ApiService.getSavedSession();
+              final int resolvedId = _orderState.technician.id > 0
+                  ? _orderState.technician.id
+                  : ((session?['id'] is int)
+                      ? session!['id'] as int
+                      : int.tryParse('${session?['id'] ?? 0}') ?? 0);
+
+              if (resolvedId > 0) {
+                try {
+                  await ApiService.updateStatusKetersediaan(
+                    id: resolvedId,
+                    statusKetersediaan: 'offline',
+                  );
+                } catch (_) {
+                  // Tetap lanjutkan proses logout meskipun jaringan gagal
+                }
+              }
+
               await ApiService.clearSession();
               OrderState().clearTechnicianSession();
               if (!context.mounted) return;
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
+              Navigator.of(context).pushNamedAndRemoveUntil(
+                '/login',
                 (route) => false,
               );
             },
