@@ -1354,11 +1354,24 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                     if (order.paymentMethod.isNotEmpty &&
                         order.paymentMethod != '-')
                       Text(
-                        order.paymentMethod,
+                        order.isCompleted
+                            ? '${order.paymentMethod} • ${order.paymentStatusLabel}'
+                            : order.paymentMethod,
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
-                          color: const Color(0xFF047857),
+                          color: order.isPaid
+                              ? const Color(0xFF047857)
+                              : const Color(0xFFB45309),
+                        ),
+                      ),
+                    if (order.isCompleted && order.transactionId.isNotEmpty)
+                      Text(
+                        'ID: ${order.transactionId}',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textMuted,
                         ),
                       ),
                   ],

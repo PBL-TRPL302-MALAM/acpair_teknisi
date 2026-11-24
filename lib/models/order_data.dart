@@ -185,6 +185,7 @@ class OrderModel {
   final String landmark;
   final String paymentMethod;
   final String statusPembayaran;
+  final String transactionId;
   final int unitCount;
   final String acType;
   final double? rating;
@@ -214,6 +215,7 @@ class OrderModel {
     this.landmark = '',
     this.paymentMethod = 'tunai',
     this.statusPembayaran = 'belum_bayar',
+    this.transactionId = '',
     this.unitCount = 1,
     this.acType = '',
     this.rating,
@@ -268,14 +270,24 @@ class OrderModel {
       normalizedStatus == 'cancelled' ||
       normalizedStatus == 'ditolak';
 
+  bool get isSettlement =>
+      statusPembayaran.trim().toLowerCase() == 'settlement';
+
   bool get isPaid {
     final String s = statusPembayaran.trim().toLowerCase();
-    return s == 'lunas' ||
+    return s == 'settlement' ||
+        s == 'lunas' ||
         s == 'paid' ||
         s == 'berhasil' ||
         s == 'sudah_bayar' ||
         s == 'settled' ||
         s == 'terkonfirmasi';
+  }
+
+  String get paymentStatusLabel {
+    if (isSettlement) return 'Lunas (settlement)';
+    if (isPaid) return 'Lunas';
+    return 'Belum Lunas';
   }
 
   bool get isCashPayment {
@@ -663,13 +675,23 @@ class OrderModel {
               json['status_pembayaran'],
               json['payment_status'],
               json['status_bayar'],
-              pembayaranMap?['status'],
               pembayaranMap?['status_pembayaran'],
+              pembayaranMap?['status'],
               (json['is_paid'] == true || json['lunas'] == true)
                   ? 'lunas'
                   : null,
             ]) ??
             'belum_bayar')
+        .toString()
+        .trim();
+
+    final String transactionId = (_firstNonEmpty([
+              json['transaction_id'],
+              pembayaranMap?['transaction_id'],
+              json['kode_transaksi'],
+              pembayaranMap?['kode_transaksi'],
+            ]) ??
+            '')
         .toString()
         .trim();
 
@@ -723,6 +745,7 @@ class OrderModel {
       landmark: landmark,
       paymentMethod: paymentMethod.isNotEmpty ? paymentMethod : 'tunai',
       statusPembayaran: statusPembayaran,
+      transactionId: transactionId,
       unitCount: unitCount,
       acType: acType,
       rating: rating,

@@ -112,7 +112,7 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
         noTelepon: _state.data.phone,
         pin: _state.data.pin,
         domisiliKota: _state.data.domisiliKota,
-        kompetensi: _state.data.skills.join(', '),
+        kompetensi: _state.data.buildKompetensiSummary(),
         dokumenVerifikasiPath: _state.data.ktpFilePath,
       );
 

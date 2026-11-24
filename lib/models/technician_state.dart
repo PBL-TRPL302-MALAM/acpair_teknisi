@@ -35,6 +35,20 @@ class TechnicianRegistrationData {
     this.partnerId = '',
   })  : skills = skills ?? <String>[],
         tools = tools ?? <String>[];
+
+  String buildKompetensiSummary() {
+    final List<String> parts = <String>[];
+    if (skills.isNotEmpty) {
+      parts.add('Keahlian: ${skills.join(', ')}');
+    }
+    if (experience.trim().isNotEmpty) {
+      parts.add('Pengalaman: ${experience.trim()}');
+    }
+    if (tools.isNotEmpty) {
+      parts.add('Alat Mandiri: ${tools.join(', ')}');
+    }
+    return parts.join(' | ');
+  }
 }
 
 class TechnicianState extends ChangeNotifier {

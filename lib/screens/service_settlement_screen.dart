@@ -71,9 +71,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     if (detailResult.success && detailResult.data != null) {
       _order = OrderModel.fromJson(detailResult.data!);
       OrderState().selectedOrder = _order;
-      if (_order.isPaid) {
-        _isPaid = true;
-      }
+      _isPaid = _order.isPaid;
     }
 
     if (temuanResult.success && temuanResult.data != null) {
@@ -625,9 +623,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _isPaid
-                          ? 'Status Pembayaran: Lunas'
-                          : 'Status Pembayaran: Belum Lunas',
+                      'Status Pembayaran: ${_isPaid ? (_order.isSettlement ? 'Lunas (settlement)' : 'Lunas') : 'Belum Lunas'}',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -652,6 +648,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                 border: Border.all(color: const Color(0xFF86EFAC)),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
                     Icons.check_circle_rounded,
@@ -660,13 +657,31 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      'Pembayaran sebesar ${OrderModel.formatRupiah(_biayaFinal)} telah dikonfirmasi lunas.',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF065F46),
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _order.isSettlement
+                              ? 'Lunas (settlement) — Pembayaran sebesar ${OrderModel.formatRupiah(_biayaFinal)} telah diverifikasi.'
+                              : 'Pembayaran sebesar ${OrderModel.formatRupiah(_biayaFinal)} telah dikonfirmasi lunas.',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF065F46),
+                          ),
+                        ),
+                        if (_order.transactionId.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Transaction ID: ${_order.transactionId}',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF047857),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],

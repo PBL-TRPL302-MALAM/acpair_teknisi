@@ -59,6 +59,33 @@ void main() {
       expect(data.certificateFilePath, isNull);
       expect(data.certificateFileName, isEmpty);
       expect(data.partnerId, isEmpty);
+      expect(data.buildKompetensiSummary(), isEmpty);
+    });
+
+    test('buildKompetensiSummary formats skills, experience, and tools cleanly', () {
+      final full = TechnicianRegistrationData(
+        skills: ['Cuci AC Inverter', 'Isi Freon R32 / R410A'],
+        experience: '1 - 3 Tahun',
+        tools: ['Manifold Gauge & Pompa Vakum', 'Jet Cleaner AC & Terpal Plastik'],
+      );
+      expect(
+        full.buildKompetensiSummary(),
+        'Keahlian: Cuci AC Inverter, Isi Freon R32 / R410A | Pengalaman: 1 - 3 Tahun | Alat Mandiri: Manifold Gauge & Pompa Vakum, Jet Cleaner AC & Terpal Plastik',
+      );
+
+      final skillsOnly = TechnicianRegistrationData(
+        skills: ['Cuci AC Inverter'],
+      );
+      expect(skillsOnly.buildKompetensiSummary(), 'Keahlian: Cuci AC Inverter');
+
+      final noTools = TechnicianRegistrationData(
+        skills: ['Cuci AC Inverter'],
+        experience: '< 1 Tahun',
+      );
+      expect(
+        noTools.buildKompetensiSummary(),
+        'Keahlian: Cuci AC Inverter | Pengalaman: < 1 Tahun',
+      );
     });
   });
 
@@ -175,6 +202,23 @@ void main() {
       expect(completedOrder.price, 'Rp 160.000');
       expect(completedOrder.isCashPayment, isTrue);
       expect(completedOrder.isPaid, isFalse);
+      expect(completedOrder.paymentStatusLabel, 'Belum Lunas');
+
+      final settledOrder = OrderModel.fromJson({
+        'id': 41,
+        'status': 'selesai',
+        'nama_pelanggan': 'Budi',
+        'nama_layanan': 'Cuci AC',
+        'alamat_detail': 'Jl. Sudirman No. 1',
+        'biaya_final': '75000.00',
+        'metode_pembayaran': 'qris',
+        'status_pembayaran': 'settlement',
+        'transaction_id': 'TRX-MIDTRANS-9988',
+      });
+      expect(settledOrder.isSettlement, isTrue);
+      expect(settledOrder.isPaid, isTrue);
+      expect(settledOrder.paymentStatusLabel, 'Lunas (settlement)');
+      expect(settledOrder.transactionId, 'TRX-MIDTRANS-9988');
     });
 
     test('formatTodayIndonesian formats date dynamically', () {
