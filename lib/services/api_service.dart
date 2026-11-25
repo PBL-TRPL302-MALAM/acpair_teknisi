@@ -555,6 +555,176 @@ class ApiService {
     return <dynamic>[];
   }
 
+  /// GET /teknisi/{id}/orders
+  static Future<ApiResponse> getTechnicianOrders({int? teknisiId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/teknisi/$resolvedId/orders');
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        final dynamic rawData = body['data'];
+        List<dynamic> orders = <dynamic>[];
+        if (rawData is List) {
+          orders = rawData;
+        } else if (rawData is Map) {
+          orders = _asList(
+            rawData['orders'] ??
+                rawData['riwayat'] ??
+                rawData['riwayat_pesanan'] ??
+                rawData['data'],
+          );
+        } else {
+          orders = _asList(
+            body['orders'] ?? body['riwayat'] ?? body['riwayat_pesanan'],
+          );
+        }
+
+        return ApiResponse(
+          success: true,
+          message:
+              (body['message'] ?? 'Daftar pesanan teknisi berhasil dimuat.')
+                  .toString(),
+          data: {'orders': orders},
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memuat riwayat pesanan (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// GET /teknisi/{id}/rating
+  static Future<ApiResponse> getTechnicianRating({int? teknisiId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/teknisi/$resolvedId/rating');
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        final Map<String, dynamic> root = _asMap(body['data']) ?? body;
+        final Map<String, dynamic>? teknisiMap = _asMap(root['teknisi']);
+
+        final double ratingRata = _toDouble(
+          root['rating_rata'] ??
+              root['rata_rata'] ??
+              root['average_rating'] ??
+              teknisiMap?['rating_rata'],
+          fallback: prefs.getDouble('rating_rata') ?? 0.0,
+        );
+
+        final List<dynamic> reviews = _asList(
+          root['ulasan'] ??
+              root['reviews'] ??
+              root['ratings'] ??
+              root['daftar_ulasan'] ??
+              (body['data'] is List ? body['data'] : null),
+        );
+
+        final int jumlahUlasan = _toInt(
+          root['jumlah_ulasan'] ??
+              root['total_ulasan'] ??
+              root['total_reviews'] ??
+              teknisiMap?['jumlah_ulasan'],
+          fallback: reviews.length,
+        );
+
+        await prefs.setDouble('rating_rata', ratingRata);
+
+        return ApiResponse(
+          success: true,
+          message:
+              (body['message'] ?? 'Data rating teknisi berhasil dimuat.')
+                  .toString(),
+          data: {
+            'rating_rata': ratingRata,
+            'jumlah_ulasan': jumlahUlasan,
+            'reviews': reviews,
+          },
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memuat data rating (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
   /// PATCH /teknisi/{id}/status
   static Future<ApiResponse> updateStatusKetersediaan({
     required int id,

@@ -28,7 +28,11 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
   void initState() {
     super.initState();
     _selectedTab = widget.initialTab;
-    _fetchDashboard(showLoading: true);
+    if (_selectedTab == 1) {
+      _fetchHistoryAndRating(showLoading: true);
+    } else {
+      _fetchDashboard(showLoading: true);
+    }
   }
 
   Future<void> _fetchDashboard({bool showLoading = false}) async {
@@ -55,6 +59,45 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
       setState(() {
         _isLoading = false;
         _errorMessage = result.message;
+      });
+    }
+  }
+
+  Future<void> _fetchHistoryAndRating({bool showLoading = false}) async {
+    if (showLoading && mounted) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+
+    final int? teknisiId =
+        _orderState.technician.id > 0 ? _orderState.technician.id : null;
+    final results = await Future.wait([
+      ApiService.getTechnicianOrders(teknisiId: teknisiId),
+      ApiService.getTechnicianRating(teknisiId: teknisiId),
+    ]);
+
+    if (!mounted) return;
+
+    final ordersRes = results[0];
+    final ratingRes = results[1];
+
+    if (ordersRes.success || ratingRes.success) {
+      _orderState.applyHistoryAndRatingData(
+        ordersRaw: ordersRes.success
+            ? (ordersRes.data?['orders'] as List<dynamic>?)
+            : null,
+        ratingData: ratingRes.success ? ratingRes.data : null,
+      );
+      setState(() {
+        _isLoading = false;
+        _errorMessage = ordersRes.success ? null : ordersRes.message;
+      });
+    } else {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = ordersRes.message;
       });
     }
   }
@@ -290,7 +333,10 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                           // Tab 1: Riwayat
                           Expanded(
                             child: GestureDetector(
-                              onTap: () => setState(() => _selectedTab = 1),
+                              onTap: () {
+                                setState(() => _selectedTab = 1);
+                                _fetchHistoryAndRating(showLoading: true);
+                              },
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: _selectedTab == 1
@@ -348,7 +394,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
           ),
           body: RefreshIndicator(
             color: AppColors.primary,
-            onRefresh: () => _fetchDashboard(showLoading: false),
+            onRefresh: () => _selectedTab == 1
+                ? _fetchHistoryAndRating(showLoading: false)
+                : _fetchDashboard(showLoading: false),
             child: _selectedTab == 0 ? _buildOrdersTab() : _buildHistoryTab(),
           ),
           bottomNavigationBar: _buildBottomNav(context),
@@ -1117,7 +1165,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Rating dari pelanggan',
+                      _orderState.technician.reviewsCount > 0
+                          ? 'Dari ${_orderState.technician.reviewsCount} Ulasan'
+                          : 'Rating dari pelanggan',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 10.5,
                         color: AppColors.textSecondary,
@@ -1379,33 +1429,80 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
               ],
             ),
           ),
-          if (order.rating != null || order.review.isNotEmpty) ...[
+          if (order.rating != null && order.rating! > 0) ...[
             const SizedBox(height: 10),
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: const Color(0xFFFFFBEB),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: const Color(0xFFFDE68A)),
               ),
-              child: Row(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
-                    Icons.star_rounded,
-                    size: 16,
-                    color: Color(0xFFD97706),
+                  Row(
+                    children: [
+                      ...List.generate(5, (index) {
+                        final bool filled =
+                            index < order.rating!.round().clamp(0, 5);
+                        return Icon(
+                          filled
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          size: 16,
+                          color: const Color(0xFFD97706),
+                        );
+                      }),
+                      const SizedBox(width: 6),
+                      Text(
+                        order.rating!.toStringAsFixed(1),
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF92400E),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      order.review.isNotEmpty
-                          ? '${order.rating != null ? '${order.rating!.toStringAsFixed(1)} • ' : ''}${order.review}'
-                          : 'Rating: ${order.rating!.toStringAsFixed(1)} / 5.0',
+                  if (order.review.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '“${order.review}”',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 11.5,
                         color: AppColors.textPrimary,
+                        fontStyle: FontStyle.italic,
                       ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ] else if (order.isCompleted) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.star_outline_rounded,
+                    size: 15,
+                    color: AppColors.textMuted,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Belum ada ulasan dari pelanggan',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11.5,
+                      color: AppColors.textMuted,
                     ),
                   ),
                 ],

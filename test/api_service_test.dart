@@ -315,5 +315,64 @@ void main() {
       expect(state.riwayatPesanan.length, 2);
       expect(state.jumlahSelesai, 1);
     });
+
+    test('applyHistoryAndRatingData filters history and merges ratings by order_id', () {
+      final state = OrderState();
+      state.clearTechnicianSession();
+      state.applyHistoryAndRatingData(
+        ordersRaw: [
+          {
+            'id': 101,
+            'status': 'selesai',
+            'nama_pelanggan': 'Ibu Sari',
+            'nama_layanan': 'Cuci AC',
+            'alamat_detail': 'Jl. Melati 1',
+            'biaya_final': '75000.00',
+          },
+          {
+            'id': 102,
+            'status': 'selesai',
+            'nama_pelanggan': 'Bpk. Doni',
+            'nama_layanan': 'Isi Freon',
+            'alamat_detail': 'Jl. Mawar 2',
+            'biaya_final': '150000.00',
+          },
+          {
+            'id': 103,
+            'status': 'dibatalkan',
+            'nama_pelanggan': 'Andi',
+            'nama_layanan': 'Bongkar Pasang',
+            'alamat_detail': 'Jl. Kenanga 3',
+            'estimasi_biaya': '250000.00',
+          },
+          {
+            'id': 104,
+            'status': 'dikerjakan',
+            'nama_pelanggan': 'Budi',
+            'nama_layanan': 'Cuci AC',
+          },
+        ],
+        ratingData: {
+          'rating_rata': 4.8,
+          'jumlah_ulasan': 1,
+          'reviews': [
+            {
+              'order_id': 101,
+              'rating': 5,
+              'komentar': 'Teknisi sangat rapi dan cepat!',
+            },
+          ],
+        },
+      );
+
+      expect(state.technician.rating, 4.8);
+      expect(state.technician.reviewsCount, 1);
+      expect(state.riwayatPesanan.length, 3);
+      expect(state.jumlahSelesai, 2);
+      expect(state.riwayatPesanan[0].rating, 5.0);
+      expect(state.riwayatPesanan[0].review, 'Teknisi sangat rapi dan cepat!');
+      expect(state.riwayatPesanan[1].rating, isNull);
+      expect(state.riwayatPesanan[1].review, isEmpty);
+    });
   });
 }

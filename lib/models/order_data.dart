@@ -497,9 +497,15 @@ class OrderModel {
     final Map<String, dynamic>? ulasanMap =
         json['ulasan'] is Map<String, dynamic>
             ? json['ulasan'] as Map<String, dynamic>
-            : (json['review'] is Map<String, dynamic>
-                ? json['review'] as Map<String, dynamic>
-                : null);
+            : (json['ulasan'] is Map
+                ? Map<String, dynamic>.from(json['ulasan'] as Map)
+                : (json['review'] is Map<String, dynamic>
+                    ? json['review'] as Map<String, dynamic>
+                    : (json['rating_ulasan'] is Map
+                        ? Map<String, dynamic>.from(
+                            json['rating_ulasan'] as Map,
+                          )
+                        : null)));
 
     final String customerName = (pelangganMap?['nama'] ??
             pelangganMap?['name'] ??
@@ -701,15 +707,25 @@ class OrderModel {
       (json['kapasitas_pk'] ?? '').toString().trim(),
     ].where((s) => s.isNotEmpty).join(' • ');
 
-    final dynamic rawRating =
-        ulasanMap?['rating'] ?? json['rating'] ?? json['nilai_rating'];
-    final double? rating =
+    final dynamic rawRating = ulasanMap?['rating'] ??
+        ulasanMap?['skor'] ??
+        json['rating'] ??
+        json['skor'] ??
+        json['nilai_rating'];
+    final double? parsedRating =
         rawRating != null ? _parseDouble(rawRating, fallback: 0.0) : null;
+    final double? rating =
+        (parsedRating != null && parsedRating > 0) ? parsedRating : null;
 
-    final String reviewText = (ulasanMap?['komentar'] ??
-            ulasanMap?['ulasan'] ??
-            (json['ulasan'] is String ? json['ulasan'] : null) ??
-            json['komentar'] ??
+    final String reviewText = (_firstNonEmpty([
+              ulasanMap?['komentar'],
+              ulasanMap?['ulasan'],
+              ulasanMap?['review'],
+              json['ulasan'] is String ? json['ulasan'] : null,
+              json['komentar'],
+              json['review'],
+              json['catatan_ulasan'],
+            ]) ??
             '')
         .toString()
         .trim();
@@ -755,6 +771,42 @@ class OrderModel {
       units: units,
       temuanList: parsedTemuan,
       isAccepted: status.toLowerCase() != 'menunggu_teknisi',
+    );
+  }
+
+  OrderModel copyWith({
+    double? rating,
+    String? review,
+  }) {
+    return OrderModel(
+      orderId: orderId,
+      id: id,
+      status: status,
+      customerName: customerName,
+      customerPhone: customerPhone,
+      serviceTitle: serviceTitle,
+      address: address,
+      distance: distance,
+      time: time,
+      price: price,
+      totalBiaya: totalBiaya,
+      biayaUtama: biayaUtama,
+      biayaTambahanTotal: biayaTambahanTotal,
+      biayaFinal: biayaFinal,
+      notes: notes,
+      landmark: landmark,
+      paymentMethod: paymentMethod,
+      statusPembayaran: statusPembayaran,
+      transactionId: transactionId,
+      unitCount: unitCount,
+      acType: acType,
+      rating: rating ?? this.rating,
+      review: review ?? this.review,
+      latitude: latitude,
+      longitude: longitude,
+      units: units,
+      temuanList: temuanList,
+      isAccepted: isAccepted,
     );
   }
 }
@@ -919,6 +971,92 @@ class OrderState extends ChangeNotifier {
     );
     jumlahSelesai =
         apiSelesai > completedInHistory ? apiSelesai : completedInHistory;
+
+    notifyListeners();
+  }
+
+  void applyHistoryAndRatingData({
+    List<dynamic>? ordersRaw,
+    Map<String, dynamic>? ratingData,
+  }) {
+    final Map<int, Map<String, dynamic>> reviewByOrderId =
+        <int, Map<String, dynamic>>{};
+
+    if (ratingData != null) {
+      if (ratingData.containsKey('rating_rata')) {
+        technician.rating = OrderModel._parseDouble(ratingData['rating_rata']);
+      }
+      if (ratingData.containsKey('jumlah_ulasan')) {
+        technician.reviewsCount =
+            OrderModel._parseInt(ratingData['jumlah_ulasan']);
+      }
+
+      final dynamic rawReviews = ratingData['reviews'];
+      if (rawReviews is List) {
+        for (final r in rawReviews) {
+          if (r is Map) {
+            final map = Map<String, dynamic>.from(r);
+            final int oid =
+                OrderModel._parseInt(map['order_id'] ?? map['id_order']);
+            if (oid > 0) {
+              reviewByOrderId[oid] = map;
+            }
+          }
+        }
+      }
+    }
+
+    if (ordersRaw != null) {
+      final List<OrderModel> parsedOrders = _parseOrderList(ordersRaw);
+      final List<OrderModel> filteredHistory = parsedOrders
+          .where((o) => o.isCompleted || o.isCancelled)
+          .map((o) {
+        final Map<String, dynamic>? rev = reviewByOrderId[o.orderId];
+        if (rev == null) return o;
+        final double rScore = OrderModel._parseDouble(
+          rev['rating'] ?? rev['skor'] ?? rev['nilai'],
+        );
+        final String rText = (OrderModel._firstNonEmpty([
+                  rev['komentar'],
+                  rev['ulasan'],
+                  rev['review'],
+                ]) ??
+                '')
+            .toString()
+            .trim();
+        return o.copyWith(
+          rating: (o.rating != null && o.rating! > 0)
+              ? o.rating
+              : (rScore > 0 ? rScore : null),
+          review: o.review.isNotEmpty ? o.review : rText,
+        );
+      }).toList();
+
+      riwayatPesanan = filteredHistory;
+      jumlahSelesai = filteredHistory.where((o) => o.isCompleted).length;
+    } else if (reviewByOrderId.isNotEmpty) {
+      riwayatPesanan = riwayatPesanan.map((o) {
+        final Map<String, dynamic>? rev = reviewByOrderId[o.orderId];
+        if (rev == null) return o;
+        final double rScore = OrderModel._parseDouble(
+          rev['rating'] ?? rev['skor'] ?? rev['nilai'],
+        );
+        final String rText = (OrderModel._firstNonEmpty([
+                  rev['komentar'],
+                  rev['ulasan'],
+                  rev['review'],
+                ]) ??
+                '')
+            .toString()
+            .trim();
+        return o.copyWith(
+          rating: (o.rating != null && o.rating! > 0)
+              ? o.rating
+              : (rScore > 0 ? rScore : null),
+          review: o.review.isNotEmpty ? o.review : rText,
+        );
+      }).toList();
+    }
 
     notifyListeners();
   }

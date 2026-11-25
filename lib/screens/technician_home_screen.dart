@@ -88,33 +88,38 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   Future<void> _handleToggleStatus(bool newValue) async {
     if (_isUpdatingStatus) return;
 
-    int teknisiId = _orderState.technician.id;
-    String? token;
-
-    if (teknisiId <= 0) {
-      final session = await ApiService.getSavedSession();
-      if (session != null) {
-        teknisiId = (session['id'] is int)
-            ? session['id'] as int
-            : int.tryParse('${session['id'] ?? 0}') ?? 0;
-        token = session['token']?.toString();
-      }
-    }
-
-    if (teknisiId <= 0) {
-      if (!mounted) return;
-      _showSnackBar(
-        'Data sesi teknisi tidak ditemukan. Silakan login ulang.',
-        isError: true,
-      );
-      return;
-    }
-
+    final bool previousStatus = _orderState.isOnline;
     setState(() {
       _isUpdatingStatus = true;
+      _orderState.toggleOnline(newValue);
     });
 
     try {
+      int teknisiId = _orderState.technician.id;
+      String? token;
+
+      if (teknisiId <= 0) {
+        final session = await ApiService.getSavedSession();
+        if (session != null) {
+          teknisiId = (session['id'] is int)
+              ? session['id'] as int
+              : int.tryParse('${session['id'] ?? 0}') ?? 0;
+          token = session['token']?.toString();
+        }
+      }
+
+      if (teknisiId <= 0) {
+        if (!mounted) return;
+        setState(() {
+          _orderState.toggleOnline(previousStatus);
+        });
+        _showSnackBar(
+          'Data sesi teknisi tidak ditemukan. Silakan login ulang.',
+          isError: true,
+        );
+        return;
+      }
+
       final String statusPayload = newValue ? 'online' : 'offline';
       final result = await ApiService.updateStatusKetersediaan(
         id: teknisiId,
@@ -125,12 +130,22 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
       if (!mounted) return;
 
       if (result.success) {
-        _orderState.toggleOnline(newValue);
-        _showSnackBar(result.message, isError: false);
-        await _fetchDashboard(showLoading: false);
+        _fetchDashboard(showLoading: false);
       } else {
+        setState(() {
+          _orderState.toggleOnline(previousStatus);
+        });
         _showSnackBar(result.message, isError: true);
       }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _orderState.toggleOnline(previousStatus);
+      });
+      _showSnackBar(
+        'Gagal memperbarui status ketersediaan.',
+        isError: true,
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -458,33 +473,35 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           ),
         ),
         const SizedBox(width: 6),
-        // Toggle Switch Aktif/Istirahat
-        SizedBox(
-          height: 28,
-          width: 46,
-          child: _isUpdatingStatus
-              ? const Center(
-                  child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                )
-              : FittedBox(
-                  fit: BoxFit.contain,
-                  child: Switch(
-                    value: isOnline,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    activeThumbColor: Colors.white,
-                    activeTrackColor: AppColors.success,
-                    inactiveThumbColor: Colors.white,
-                    inactiveTrackColor: const Color(0xFFCBD5E1),
-                    onChanged: _handleToggleStatus,
-                  ),
+        // Tombol Power Status Ketersediaan (Online / Offline)
+        Tooltip(
+          message: isOnline
+              ? 'Status Aktif (Online) — Ketuk untuk Istirahat'
+              : 'Status Istirahat (Offline) — Ketuk untuk Aktif',
+          child: Material(
+            color: isOnline ? AppColors.primary : const Color(0xFFE2E8F0),
+            shape: const CircleBorder(),
+            elevation: isOnline ? 2 : 0,
+            shadowColor: AppColors.primary.withValues(alpha: 0.35),
+            child: InkWell(
+              onTap: _isUpdatingStatus
+                  ? null
+                  : () => _handleToggleStatus(!isOnline),
+              customBorder: const CircleBorder(),
+              child: Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.power_settings_new_rounded,
+                  size: 20,
+                  color: isOnline
+                      ? Colors.white
+                      : const Color(0xFF475569),
                 ),
+              ),
+            ),
+          ),
         ),
         const SizedBox(width: 8),
         // Notification bell
