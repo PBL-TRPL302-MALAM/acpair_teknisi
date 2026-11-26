@@ -299,6 +299,7 @@ class ApiService {
         await prefs.setString('token', token);
         await prefs.setInt('id', id);
         await prefs.setInt('user_id', id);
+        await prefs.setString('role', 'teknisi');
         await prefs.setString('nama', nama);
         await prefs.setString('no_telepon', savedPhone);
         await prefs.setString('status_ketersediaan', statusKetersediaan);
@@ -1242,6 +1243,108 @@ class ApiService {
     }
   }
 
+  /// GET /notifications?role=...&user_id=...
+  static Future<ApiResponse> getNotifications({
+    int? userId,
+    String? role,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedUserId =
+        userId ?? prefs.getInt('user_id') ?? prefs.getInt('id') ?? 0;
+    final String resolvedRole =
+        (role ?? prefs.getString('role') ?? 'teknisi').trim();
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedUserId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi pengguna tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/notifications').replace(
+      queryParameters: {
+        'role': resolvedRole.isNotEmpty ? resolvedRole : 'teknisi',
+        'user_id': resolvedUserId.toString(),
+      },
+    );
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        final dynamic rawData = body['data'];
+        List<dynamic> items = <dynamic>[];
+        if (rawData is List) {
+          items = rawData;
+        } else if (rawData is Map) {
+          items = _asList(
+            rawData['notifications'] ??
+                rawData['notifikasi'] ??
+                rawData['items'] ??
+                rawData['data'],
+          );
+        } else {
+          items = _asList(
+            body['notifications'] ?? body['notifikasi'] ?? body['items'],
+          );
+        }
+
+        final int unreadCount = items.where((item) {
+          final map = _asMap(item);
+          if (map == null) return false;
+          final bool read = map['is_read'] == true ||
+              map['is_read'] == 1 ||
+              map['dibaca'] == true ||
+              map['dibaca'] == 1 ||
+              map['read_at'] != null;
+          return !read;
+        }).length;
+
+        return ApiResponse(
+          success: true,
+          message:
+              (body['message'] ?? 'Notifikasi berhasil dimuat.').toString(),
+          data: {
+            'items': items,
+            'count': items.length,
+            'unread_count': unreadCount,
+          },
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memuat notifikasi (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
   /// Mengecek apakah sesi masuk teknisi (`token` serta `id` / `user_id`) sudah ada dan tidak kosong
   static Future<bool> hasActiveSession() async {
     final prefs = await SharedPreferences.getInstance();
@@ -1279,6 +1382,7 @@ class ApiService {
     await prefs.remove('token');
     await prefs.remove('id');
     await prefs.remove('user_id');
+    await prefs.remove('role');
     await prefs.remove('nama');
     await prefs.remove('no_telepon');
     await prefs.remove('status_ketersediaan');

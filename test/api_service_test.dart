@@ -374,5 +374,32 @@ void main() {
       expect(state.riwayatPesanan[1].rating, isNull);
       expect(state.riwayatPesanan[1].review, isEmpty);
     });
+
+    test('NotificationModel parses judul, pesan, waktu, and order_id', () {
+      final n1 = NotificationModel.fromJson({
+        'id': 1,
+        'judul': 'Pesanan Baru',
+        'pesan': 'Ada pesanan servis AC masuk dari pelanggan.',
+        'waktu': '2026-11-26T10:30:00Z',
+        'order_id': 42,
+        'is_read': false,
+      });
+      expect(n1.id, 1);
+      expect(n1.judul, 'Pesanan Baru');
+      expect(n1.pesan, 'Ada pesanan servis AC masuk dari pelanggan.');
+      expect(n1.orderId, 42);
+      expect(n1.isRead, isFalse);
+
+      final n2 = NotificationModel.fromJson({
+        'id': 2,
+        'title': 'Info Akun',
+        'message': 'Akun teknisi aktif.',
+        'waktu': 'Baru saja',
+      });
+      expect(n2.judul, 'Info Akun');
+      expect(n2.pesan, 'Akun teknisi aktif.');
+      expect(n2.waktu, 'Baru saja');
+      expect(n2.orderId, isNull);
+    });
   });
 }

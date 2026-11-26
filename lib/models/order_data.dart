@@ -33,8 +33,9 @@ class TechnicianAccount {
 
   List<String> get kompetensiList {
     if (kompetensi.trim().isEmpty) return const [];
+    final String separator = kompetensi.contains('|') ? '|' : ',';
     return kompetensi
-        .split(',')
+        .split(separator)
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
@@ -162,6 +163,80 @@ class TemuanModel {
       status: status,
       fotoUrl: fotoUrl,
       createdAt: createdAt,
+    );
+  }
+}
+
+class NotificationModel {
+  final int id;
+  final String judul;
+  final String pesan;
+  final String waktu;
+  final int? orderId;
+  final bool isRead;
+  final String tipe;
+
+  const NotificationModel({
+    this.id = 0,
+    required this.judul,
+    required this.pesan,
+    required this.waktu,
+    this.orderId,
+    this.isRead = false,
+    this.tipe = '',
+  });
+
+  factory NotificationModel.fromJson(Map<String, dynamic> json) {
+    final int id = OrderModel._parseInt(json['id'] ?? json['notification_id']);
+    final String judul = (OrderModel._firstNonEmpty([
+              json['judul'],
+              json['title'],
+              json['subject'],
+            ]) ??
+            'Notifikasi')
+        .toString()
+        .trim();
+    final String pesan = (OrderModel._firstNonEmpty([
+              json['pesan'],
+              json['message'],
+              json['body'],
+              json['deskripsi'],
+            ]) ??
+            '')
+        .toString()
+        .trim();
+    final String waktu = OrderModel.formatDateTimeDisplay(
+      OrderModel._firstNonEmpty([
+        json['waktu'],
+        json['created_at'],
+        json['updated_at'],
+        json['tanggal'],
+      ]),
+    );
+    final int parsedOrderId =
+        OrderModel._parseInt(json['order_id'] ?? json['id_order']);
+    final bool isRead = json['is_read'] == true ||
+        json['is_read'] == 1 ||
+        json['dibaca'] == true ||
+        json['dibaca'] == 1 ||
+        json['read_at'] != null;
+    final String tipe = (OrderModel._firstNonEmpty([
+              json['tipe'],
+              json['type'],
+            ]) ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+
+    return NotificationModel(
+      id: id,
+      judul: judul,
+      pesan: pesan,
+      waktu: waktu,
+      orderId: parsedOrderId > 0 ? parsedOrderId : null,
+      isRead: isRead,
+      tipe: tipe,
     );
   }
 }

@@ -20,6 +20,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   final OrderState _orderState = OrderState();
   bool _isLoadingDashboard = true;
   bool _isUpdatingStatus = false;
+  int _notificationCount = 0;
   String? _dashboardError;
   final Set<int> _processingOrderIds = <int>{};
 
@@ -31,7 +32,21 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
 
   Future<void> _initAndLoadDashboard() async {
     await _loadSavedTechnicianSession();
-    await _fetchDashboard(showLoading: true);
+    await Future.wait([
+      _fetchDashboard(showLoading: true),
+      _fetchNotificationCount(),
+    ]);
+  }
+
+  Future<void> _fetchNotificationCount() async {
+    final result = await ApiService.getNotifications();
+    if (!mounted || !result.success || result.data == null) return;
+    final int count = (result.data!['count'] is int)
+        ? result.data!['count'] as int
+        : int.tryParse('${result.data!['count'] ?? 0}') ?? 0;
+    setState(() {
+      _notificationCount = count;
+    });
   }
 
   Future<void> _loadSavedTechnicianSession() async {
@@ -504,27 +519,68 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           ),
         ),
         const SizedBox(width: 8),
-        // Notification bell
+        // Notification bell with count badge
         GestureDetector(
-          onTap: () {
-            Navigator.push(
+          onTap: () async {
+            await Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const NotificationScreen()),
             );
+            if (mounted) {
+              _fetchNotificationCount();
+              _fetchDashboard(showLoading: false);
+            }
           },
-          child: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.border),
-            ),
-            child: const Icon(
-              Icons.notifications_outlined,
-              size: 20,
-              color: AppColors.textPrimary,
-            ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: const Icon(
+                  Icons.notifications_outlined,
+                  size: 20,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              if (_notificationCount > 0)
+                Positioned(
+                  right: -4,
+                  top: -4,
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minWidth: 18,
+                      minHeight: 18,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.error,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _notificationCount > 99
+                          ? '99+'
+                          : '$_notificationCount',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ],
