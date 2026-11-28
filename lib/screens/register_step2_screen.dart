@@ -5,10 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme/app_colors.dart';
+import '../models/order_data.dart';
 import '../models/technician_state.dart';
 import '../services/api_service.dart';
 import '../widgets/dashed_container.dart';
-import 'login_screen.dart';
+import 'verification_waiting_screen.dart';
 
 class RegisterStep2Screen extends StatefulWidget {
   const RegisterStep2Screen({super.key});
@@ -110,19 +111,52 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
     });
 
     try {
+      final String submittedName = _state.data.fullName.trim();
+      final String submittedPhone =
+          ApiService.normalizePhone(_state.data.phone);
+      final String submittedPin = _state.data.pin.trim();
+      final String submittedDomisili = _state.data.domisiliKota.trim();
+      final String submittedKompetensi = _state.data.buildKompetensiSummary();
+      final int? submittedId = _state.data.teknisiId;
+
       final result = await ApiService.registerTeknisi(
-        nama: _state.data.fullName,
-        noTelepon: _state.data.phone,
-        pin: _state.data.pin,
-        domisiliKota: _state.data.domisiliKota,
-        kompetensi: _state.data.buildKompetensiSummary(),
-        dokumenVerifikasiPath:
-            _state.data.ktpFilePath ?? _state.data.certificateFilePath,
+        nama: submittedName,
+        noTelepon: submittedPhone,
+        pin: submittedPin,
+        domisiliKota: submittedDomisili,
+        kompetensi: submittedKompetensi,
+        teknisiId: submittedId,
+        latitude: _state.data.latitude,
+        longitude: _state.data.longitude,
+        dokumenVerifikasiPath: _state.data.ktpFilePath,
+        dokumenPendukungPath: _state.data.certificateFilePath,
       );
 
       if (!mounted) return;
 
       if (result.success) {
+        final Map<String, dynamic> respData =
+            result.data ?? <String, dynamic>{};
+        final Map<String, dynamic>? tekData =
+            respData['teknisi'] is Map<String, dynamic>
+                ? respData['teknisi'] as Map<String, dynamic>
+                : null;
+        final int resolvedId = int.tryParse(
+              '${tekData?['id'] ?? respData['id'] ?? submittedId ?? 0}',
+            ) ??
+            (submittedId ?? 0);
+
+        OrderState().setPendingVerificationSession(
+          id: resolvedId,
+          name: submittedName,
+          phone: submittedPhone,
+          pin: submittedPin,
+          statusVerifikasi: 'menunggu',
+          catatanVerifikasi: '',
+          domisiliKota: submittedDomisili,
+          kompetensi: submittedKompetensi,
+        );
+
         _state.reset();
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -148,7 +182,17 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
 
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          MaterialPageRoute(
+            builder: (_) => VerificationWaitingScreen(
+              teknisiId: resolvedId,
+              nama: submittedName,
+              noTelepon: submittedPhone,
+              pin: submittedPin,
+              domisiliKota: submittedDomisili,
+              kompetensi: submittedKompetensi,
+              initialStatus: 'menunggu',
+            ),
+          ),
           (route) => false,
         );
       } else {
@@ -859,68 +903,78 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
               backgroundColor: Colors.white,
               padding: const EdgeInsets.all(12),
               child: hasKtpFile
-                  ? Row(
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(10),
                           child: Image.file(
                             File(_state.data.ktpFilePath!),
-                            width: 56,
-                            height: 56,
+                            width: double.infinity,
+                            height: 150,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => Container(
-                              width: 56,
-                              height: 56,
+                              width: double.infinity,
+                              height: 120,
                               color: const Color(0xFFE0F2FE),
                               child: const Icon(
                                 Icons.badge_outlined,
                                 color: AppColors.primary,
-                                size: 24,
+                                size: 36,
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _state.data.ktpFileName.isNotEmpty
-                                    ? _state.data.ktpFileName
-                                    : 'Foto KTP terpilih',
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              size: 16,
+                              color: AppColors.success,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _state.data.ktpFileName.isNotEmpty
+                                        ? _state.data.ktpFileName
+                                        : 'Foto KTP terpilih',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    _state.data.ktpFileSize.isNotEmpty
+                                        ? '${_state.data.ktpFileSize} • Ketuk untuk ganti foto'
+                                        : 'Ketuk untuk ganti foto',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _state.data.ktpFileSize.isNotEmpty
-                                    ? '${_state.data.ktpFileSize} • Ketuk untuk ganti foto'
-                                    : 'Ketuk untuk ganti foto',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.primary,
-                                ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: AppColors.textSecondary,
                               ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: AppColors.textSecondary,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _state.clearKtpFile();
-                            });
-                          },
+                              onPressed: () {
+                                setState(() {
+                                  _state.clearKtpFile();
+                                });
+                              },
+                            ),
+                          ],
                         ),
                       ],
                     )
@@ -1029,92 +1083,131 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(
+                  color: hasCertificateFile
+                      ? const Color(0xFF86EFAC)
+                      : AppColors.border,
+                ),
               ),
-              child: Row(
-                children: [
-                  if (hasCertificateFile)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        File(_state.data.certificateFilePath!),
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          width: 44,
-                          height: 44,
-                          color: const Color(0xFFE0F2FE),
-                          child: const Icon(
-                            Icons.description_outlined,
-                            color: AppColors.primary,
-                            size: 22,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.add_photo_alternate_outlined,
-                        color: AppColors.textSecondary,
-                        size: 20,
-                      ),
-                    ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
+              child: hasCertificateFile
+                  ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          hasCertificateFile
-                              ? _state.data.certificateFileName
-                              : 'Pilih Foto Sertifikat',
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.file(
+                            File(_state.data.certificateFilePath!),
+                            width: double.infinity,
+                            height: 150,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              width: double.infinity,
+                              height: 120,
+                              color: const Color(0xFFE0F2FE),
+                              child: const Icon(
+                                Icons.description_outlined,
+                                color: AppColors.primary,
+                                size: 36,
+                              ),
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          hasCertificateFile &&
-                                  _state.data.certificateFileSize.isNotEmpty
-                              ? '${_state.data.certificateFileSize} • Ketuk untuk ganti'
-                              : 'Kamera atau Galeri (opsional)',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w400,
-                            color: hasCertificateFile
-                                ? AppColors.primary
-                                : AppColors.textMuted,
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              size: 16,
+                              color: AppColors.success,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _state.data.certificateFileName.isNotEmpty
+                                        ? _state.data.certificateFileName
+                                        : 'Foto Sertifikat terpilih',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    _state.data.certificateFileSize.isNotEmpty
+                                        ? '${_state.data.certificateFileSize} • Ketuk untuk ganti foto'
+                                        : 'Ketuk untuk ganti foto',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: AppColors.textSecondary,
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _state.clearCertificateFile();
+                                });
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.add_photo_alternate_outlined,
+                            color: AppColors.textSecondary,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Pilih Foto Sertifikat',
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Kamera atau Galeri (opsional)',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w400,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  if (hasCertificateFile)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: AppColors.textSecondary,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _state.clearCertificateFile();
-                        });
-                      },
-                    ),
-                ],
-              ),
             ),
           ),
         ],

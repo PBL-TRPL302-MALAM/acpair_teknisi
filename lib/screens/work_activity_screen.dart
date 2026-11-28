@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
+import 'order_detail_incoming_screen.dart';
 import 'service_execution_screen.dart';
 import 'service_settlement_screen.dart';
 import 'technician_home_screen.dart';
@@ -102,41 +103,6 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
     }
   }
 
-  Future<void> _handleAcceptOrder(OrderModel order) async {
-    if (_orderState.hasActiveOrder) {
-      _showSnackBar(
-        'Selesaikan pesanan aktif terlebih dahulu sebelum menerima pesanan baru.',
-        isError: true,
-      );
-      return;
-    }
-    if (order.orderId <= 0 || _processingOrderIds.contains(order.orderId)) {
-      return;
-    }
-
-    setState(() {
-      _processingOrderIds.add(order.orderId);
-    });
-
-    try {
-      final result = await ApiService.terimaPesanan(orderId: order.orderId);
-      if (!mounted) return;
-
-      if (result.success) {
-        _showSnackBar(result.message, isError: false);
-        await _fetchDashboard(showLoading: false);
-      } else {
-        _showSnackBar(result.message, isError: true);
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _processingOrderIds.remove(order.orderId);
-        });
-      }
-    }
-  }
-
   Future<void> _handleAdvanceOrderStatus(OrderModel order) async {
     final String? nextStatus = order.nextStatusValue;
     if (order.orderId <= 0 ||
@@ -208,8 +174,10 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
     return ListenableBuilder(
       listenable: _orderState,
       builder: (context, _) {
+        final bool isOnline = _orderState.isOnline;
         final int activeBadgeCount =
-            _orderState.pesananTersedia.length + _orderState.pesananAktif.length;
+            (isOnline ? _orderState.pesananTersedia.length : 0) +
+                _orderState.pesananAktif.length;
 
         return Scaffold(
           backgroundColor: const Color(0xFFF8FAFC),
@@ -267,7 +235,10 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                           // Tab 0: Pesanan
                           Expanded(
                             child: GestureDetector(
-                              onTap: () => setState(() => _selectedTab = 0),
+                              onTap: () {
+                                setState(() => _selectedTab = 0);
+                                _fetchDashboard(showLoading: false);
+                              },
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: _selectedTab == 0
@@ -407,7 +378,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
 
   // ===================== TAB 0: PESANAN =====================
   Widget _buildOrdersTab() {
-    final List<OrderModel> availableOrders = _orderState.pesananTersedia;
+    final bool isOnline = _orderState.isOnline;
+    final List<OrderModel> availableOrders =
+        isOnline ? _orderState.pesananTersedia : const <OrderModel>[];
     final List<OrderModel> activeOrders = _orderState.pesananAktif;
 
     return ListView(
@@ -425,45 +398,59 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
         ],
 
         // Section 1: Pesanan Masuk (menunggu_teknisi)
-        if (availableOrders.isNotEmpty) ...[
-          Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
-                ),
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: isOnline ? AppColors.primary : const Color(0xFF94A3B8),
+                shape: BoxShape.circle,
               ),
-              const SizedBox(width: 8),
-              Text(
-                'Pesanan Masuk',
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Pesanan Masuk',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: isOnline
+                    ? const Color(0xFFE0F2FE)
+                    : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                isOnline ? '${availableOrders.length} Baru' : 'Mode Istirahat',
                 style: GoogleFonts.plusJakartaSans(
-                  fontSize: 14,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: isOnline ? AppColors.primary : AppColors.textSecondary,
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE0F2FE),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '${availableOrders.length} Baru',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-            ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        if (!isOnline) ...[
+          _buildOfflineIncomingCard(),
+          const SizedBox(height: 16),
+        ] else if (availableOrders.isEmpty && !_isLoading) ...[
+          _buildEmptyState(
+            icon: Icons.inbox_outlined,
+            title: 'Belum ada pesanan masuk',
+            subtitle:
+                'Tarik layar ke bawah untuk memuat ulang daftar pesanan yang tersedia.',
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 16),
+        ] else ...[
           ...availableOrders.map(
             (order) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -505,19 +492,13 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
         ),
         const SizedBox(height: 10),
 
-        if (activeOrders.isEmpty && availableOrders.isEmpty && !_isLoading)
-          _buildEmptyState(
-            icon: Icons.assignment_outlined,
-            title: 'Belum ada pesanan aktif',
-            subtitle:
-                'Pesanan masuk dan pesanan yang sedang Anda kerjakan akan muncul di sini.',
-          )
-        else if (activeOrders.isEmpty)
+        if (activeOrders.isEmpty)
           _buildEmptyState(
             icon: Icons.build_circle_outlined,
             title: 'Belum ada pesanan berjalan',
-            subtitle:
-                'Terima pesanan masuk di atas untuk memulai pengerjaan servis.',
+            subtitle: isOnline
+                ? 'Terima pesanan masuk di atas untuk memulai pengerjaan servis.'
+                : 'Aktifkan status Online dari Beranda untuk melihat dan menerima pesanan baru.',
           )
         else
           ...activeOrders.map(
@@ -532,9 +513,111 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
     );
   }
 
+  Widget _buildOfflineIncomingCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF1F5F9),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.power_settings_new_rounded,
+              color: Color(0xFF475569),
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Anda Sedang dalam Mode Istirahat (Offline)',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Daftar pesanan masuk disembunyikan saat status Offline. Aktifkan tombol power (Online) di Beranda untuk melihat dan menerima pesanan baru.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 36,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pushReplacement(
+                        context,
+                        PageRouteBuilder(
+                          pageBuilder: (_, _, _) =>
+                              const TechnicianHomeScreen(),
+                          transitionDuration: Duration.zero,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.home_outlined, size: 16),
+                    label: Text(
+                      'Ke Beranda & Aktifkan Online',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: const BorderSide(color: AppColors.primary),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openIncomingOrderDetail(OrderModel order) async {
+    _orderState.selectedOrder = order;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetailPesananMasukScreen(order: order),
+      ),
+    );
+    if (mounted) {
+      await _fetchDashboard(showLoading: false);
+    }
+  }
+
   Widget _buildIncomingOrderCard(OrderModel order) {
-    final bool isBusy = _processingOrderIds.contains(order.orderId);
-    final bool hasActiveOrder = _orderState.hasActiveOrder;
+    final String routeBadgeText = order.formattedCompactRouteBadge(
+      techLat: _orderState.technician.latitude,
+      techLng: _orderState.technician.longitude,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -549,227 +632,215 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
           ),
         ],
       ),
-      child: ClipRRect(
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(16),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 4, color: AppColors.primary),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _openIncomingOrderDetail(order),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(width: 4, color: AppColors.primary),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  order.id,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  order.customerName,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Estimasi Biaya',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 10,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                              Text(
-                                order.price,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.access_time_rounded,
-                            size: 13,
-                            color: AppColors.textSecondary,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              order.time,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11.5,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.ac_unit_rounded,
-                                  size: 14,
-                                  color: AppColors.primary,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    order.serviceTitle,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.textPrimary,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          order.id,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.badgeGreenBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              routeBadgeText,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style:
+                                                  GoogleFonts.plusJakartaSans(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.badgeGreenText,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      order.customerName,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(
-                                  Icons.location_on_outlined,
-                                  size: 14,
-                                  color: AppColors.textSecondary,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    order.address,
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    'Estimasi Biaya',
                                     style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 11.5,
+                                      fontSize: 10,
                                       color: AppColors.textSecondary,
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (hasActiveOrder) ...[
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
+                                  Text(
+                                    order.price,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFFBEB),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFFFDE68A)),
-                          ),
-                          child: Row(
+                          const SizedBox(height: 6),
+                          Row(
                             children: [
                               const Icon(
-                                Icons.info_outline_rounded,
-                                size: 15,
-                                color: Color(0xFFD97706),
+                                Icons.access_time_rounded,
+                                size: 13,
+                                color: AppColors.textSecondary,
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
-                                  'Selesaikan pesanan aktif terlebih dahulu sebelum menerima pesanan baru.',
+                                  order.time,
                                   style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF92400E),
+                                    fontSize: 11.5,
+                                    color: AppColors.textSecondary,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
-                      SizedBox(
-                        width: double.infinity,
-                        height: 40,
-                        child: ElevatedButton.icon(
-                          onPressed: (isBusy || hasActiveOrder)
-                              ? null
-                              : () => _handleAcceptOrder(order),
-                          icon: isBusy
-                              ? const SizedBox(
-                                  width: 15,
-                                  height: 15,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 16,
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(10),
+                              border:
+                                  Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.ac_unit_rounded,
+                                      size: 14,
+                                      color: AppColors.primary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        order.serviceTitle,
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                          label: Text(
-                            isBusy ? 'Memproses...' : 'Terima Pesanan',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
+                                const SizedBox(height: 4),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.location_on_outlined,
+                                      size: 14,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        order.address,
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 11.5,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            disabledBackgroundColor: hasActiveOrder
-                                ? const Color(0xFFE2E8F0)
-                                : AppColors.primary.withValues(alpha: 0.6),
-                            disabledForegroundColor: hasActiveOrder
-                                ? AppColors.textSecondary
-                                : Colors.white,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 40,
+                            child: ElevatedButton.icon(
+                              onPressed: () => _openIncomingOrderDetail(order),
+                              icon: const Icon(
+                                Icons.route_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                'Lihat Detail & Rute',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

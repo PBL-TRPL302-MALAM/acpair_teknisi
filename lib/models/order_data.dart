@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 class TechnicianAccount {
@@ -9,7 +10,11 @@ class TechnicianAccount {
   double rating;
   int reviewsCount;
   String statusKetersediaan;
+  String statusVerifikasi;
+  String catatanVerifikasi;
   bool isApproved;
+  double? latitude;
+  double? longitude;
 
   TechnicianAccount({
     this.id = 0,
@@ -20,7 +25,11 @@ class TechnicianAccount {
     this.rating = 0.0,
     this.reviewsCount = 0,
     this.statusKetersediaan = 'offline',
+    this.statusVerifikasi = 'disetujui',
+    this.catatanVerifikasi = '',
     this.isApproved = true,
+    this.latitude,
+    this.longitude,
   });
 
   bool get isOnline => statusKetersediaan.toLowerCase() == 'online';
@@ -30,6 +39,20 @@ class TechnicianAccount {
   }
 
   String get formattedRating => rating.toStringAsFixed(1);
+
+  String get verificationStatusLabel {
+    final String s = statusVerifikasi.trim().toLowerCase();
+    if (s == 'disetujui' || s == 'approved' || s == 'aktif') {
+      return 'Disetujui (Terverifikasi)';
+    }
+    if (s == 'menunggu' || s == 'pending') {
+      return 'Menunggu Verifikasi';
+    }
+    if (s == 'ditolak' || s == 'rejected') {
+      return 'Ditolak';
+    }
+    return isApproved ? 'Disetujui (Terverifikasi)' : 'Menunggu Verifikasi';
+  }
 
   List<String> get kompetensiList {
     if (kompetensi.trim().isEmpty) return const [];
@@ -263,6 +286,9 @@ class OrderModel {
   final String transactionId;
   final int unitCount;
   final String acType;
+  final String merkAc;
+  final String tipeAc;
+  final String kapasitasPk;
   final double? rating;
   final String review;
   final double? latitude;
@@ -293,6 +319,9 @@ class OrderModel {
     this.transactionId = '',
     this.unitCount = 1,
     this.acType = '',
+    this.merkAc = '',
+    this.tipeAc = '',
+    this.kapasitasPk = '',
     this.rating,
     this.review = '',
     this.latitude,
@@ -776,10 +805,26 @@ class OrderModel {
         .toString()
         .trim();
 
+    final String merkAc =
+        (_firstNonEmpty([json['merk_ac'], json['merek_ac'], json['merk']]) ??
+                '')
+            .toString()
+            .trim();
+    final String tipeAc =
+        (_firstNonEmpty([json['tipe_ac'], json['jenis_ac'], json['tipe']]) ??
+                '')
+            .toString()
+            .trim();
+    final String kapasitasPk =
+        (_firstNonEmpty([json['kapasitas_pk'], json['pk'], json['ukuran_pk']]) ??
+                '')
+            .toString()
+            .trim();
+
     final String acType = [
-      (json['merk_ac'] ?? '').toString().trim(),
-      (json['tipe_ac'] ?? '').toString().trim(),
-      (json['kapasitas_pk'] ?? '').toString().trim(),
+      merkAc,
+      tipeAc,
+      kapasitasPk,
     ].where((s) => s.isNotEmpty).join(' • ');
 
     final dynamic rawRating = ulasanMap?['rating'] ??
@@ -805,8 +850,16 @@ class OrderModel {
         .toString()
         .trim();
 
-    final dynamic rawLat = json['latitude'] ?? json['lat'];
-    final dynamic rawLng = json['longitude'] ?? json['lng'];
+    final dynamic rawLat = _firstNonEmpty([
+      json['lokasi_lat'],
+      json['latitude'],
+      json['lat'],
+    ]);
+    final dynamic rawLng = _firstNonEmpty([
+      json['lokasi_lng'],
+      json['longitude'],
+      json['lng'],
+    ]);
 
     final List<ACUnitItem> units = <ACUnitItem>[
       ACUnitItem(
@@ -839,6 +892,9 @@ class OrderModel {
       transactionId: transactionId,
       unitCount: unitCount,
       acType: acType,
+      merkAc: merkAc,
+      tipeAc: tipeAc,
+      kapasitasPk: kapasitasPk,
       rating: rating,
       review: reviewText,
       latitude: rawLat != null ? _parseDouble(rawLat) : null,
@@ -849,14 +905,117 @@ class OrderModel {
     );
   }
 
+  /// Menghitung jarak rute asli (km) antara koordinat teknisi (`techLat`, `techLng`)
+  /// dan koordinat lokasi pelanggan (`lokasi_lat`, `lokasi_lng` / `latitude`, `longitude`)
+  /// menggunakan rumus Haversine tanpa batas maksimum palsu 45.0 km dan tanpa koordinat dummy.
+  double? calculateRouteDistanceKm({double? techLat, double? techLng}) {
+    final double? destLat = latitude;
+    final double? destLng = longitude;
+    final double? originLat = techLat ?? OrderState().technician.latitude;
+    final double? originLng = techLng ?? OrderState().technician.longitude;
+
+    final bool hasValidDest = destLat != null &&
+        destLng != null &&
+        !destLat.isNaN &&
+        !destLng.isNaN &&
+        destLat.abs() > 0.0001 &&
+        destLng.abs() > 0.0001;
+    final bool hasValidOrigin = originLat != null &&
+        originLng != null &&
+        !originLat.isNaN &&
+        !originLng.isNaN &&
+        originLat.abs() > 0.0001 &&
+        originLng.abs() > 0.0001;
+
+    if (hasValidOrigin && hasValidDest) {
+      const double earthRadiusKm = 6371.0;
+      final double dLat = _degToRad(destLat - originLat);
+      final double dLng = _degToRad(destLng - originLng);
+      final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+          math.cos(_degToRad(originLat)) *
+              math.cos(_degToRad(destLat)) *
+              math.sin(dLng / 2) *
+              math.sin(dLng / 2);
+      final double c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+      final double straightKm = earthRadiusKm * c;
+      if (straightKm < 0.05) {
+        return 0.1;
+      }
+      return double.parse(straightKm.toStringAsFixed(1));
+    }
+
+    if (distance.isNotEmpty) {
+      final cleaned =
+          distance.toLowerCase().replaceAll('km', '').replaceAll(',', '.').trim();
+      final parsed = double.tryParse(cleaned);
+      if (parsed != null && parsed > 0) {
+        return double.parse(parsed.toStringAsFixed(1));
+      }
+    }
+
+    return null;
+  }
+
+  static double _degToRad(double deg) => deg * (math.pi / 180.0);
+
+  String formattedDistanceKm({double? techLat, double? techLng}) {
+    final double? km = calculateRouteDistanceKm(
+      techLat: techLat,
+      techLng: techLng,
+    );
+    if (km == null) return 'Menunggu GPS';
+    return '${km.toStringAsFixed(1)} km';
+  }
+
+  int? estimateEtaMinutes({double? techLat, double? techLng}) {
+    final double? km = calculateRouteDistanceKm(
+      techLat: techLat,
+      techLng: techLng,
+    );
+    if (km == null) return null;
+    // Kecepatan rata-rata kendaraan teknisi dalam kota ~25 km/jam (+2 menit persiapan)
+    final int mins = ((km / 25.0) * 60.0).ceil() + 2;
+    return mins < 2 ? 2 : mins;
+  }
+
+  String formattedEta({double? techLat, double? techLng}) {
+    final int? mins = estimateEtaMinutes(techLat: techLat, techLng: techLng);
+    if (mins == null) return 'Menghitung...';
+    if (mins >= 60) {
+      final int hours = mins ~/ 60;
+      final int remMins = mins % 60;
+      return remMins > 0 ? '±${hours}j ${remMins}m' : '±$hours jam';
+    }
+    return '±$mins mnt';
+  }
+
+  String formattedCompactRouteBadge({double? techLat, double? techLng}) {
+    final double? km = calculateRouteDistanceKm(
+      techLat: techLat,
+      techLng: techLng,
+    );
+    final int? mins = estimateEtaMinutes(
+      techLat: techLat,
+      techLng: techLng,
+    );
+    if (km == null || mins == null) {
+      return 'Cek Rute';
+    }
+    final String etaCompact = mins >= 60
+        ? '${mins ~/ 60}j${mins % 60 > 0 ? ' ${mins % 60}m' : ''}'
+        : '$mins mnt';
+    return '${km.toStringAsFixed(1)} km (±$etaCompact)';
+  }
+
   OrderModel copyWith({
+    String? status,
     double? rating,
     String? review,
   }) {
     return OrderModel(
       orderId: orderId,
       id: id,
-      status: status,
+      status: status ?? this.status,
       customerName: customerName,
       customerPhone: customerPhone,
       serviceTitle: serviceTitle,
@@ -875,6 +1034,9 @@ class OrderModel {
       transactionId: transactionId,
       unitCount: unitCount,
       acType: acType,
+      merkAc: merkAc,
+      tipeAc: tipeAc,
+      kapasitasPk: kapasitasPk,
       rating: rating ?? this.rating,
       review: review ?? this.review,
       latitude: latitude,
@@ -901,9 +1063,77 @@ class OrderState extends ChangeNotifier {
   List<OrderModel> pesananTersedia = <OrderModel>[];
   List<OrderModel> pesananAktif = <OrderModel>[];
   List<OrderModel> riwayatPesanan = <OrderModel>[];
+  final Set<int> locallyRejectedOrderIds = <int>{};
+  final Set<String> locallyRejectedOrderCodes = <String>{};
 
   OrderModel? selectedOrder;
   String? lastRejectReason;
+
+  // Kredensial sementara untuk pengecekan status verifikasi di VerificationWaitingScreen
+  int pendingVerificationId = 0;
+  String pendingVerificationName = '';
+  String pendingVerificationPhone = '';
+  String pendingVerificationPin = '';
+  String pendingVerificationToken = '';
+  String pendingVerificationStatus = 'menunggu';
+  String pendingVerificationNote = '';
+  String pendingVerificationDomisili = '';
+  String pendingVerificationKompetensi = '';
+
+  void setPendingVerificationSession({
+    int id = 0,
+    String name = 'Teknisi',
+    required String phone,
+    required String pin,
+    String token = '',
+    String statusVerifikasi = 'menunggu',
+    String catatanVerifikasi = '',
+    String domisiliKota = '',
+    String kompetensi = '',
+  }) {
+    pendingVerificationId = id;
+    pendingVerificationName = name.trim().isNotEmpty ? name.trim() : 'Teknisi';
+    pendingVerificationPhone = phone.trim();
+    pendingVerificationPin = pin.trim();
+    pendingVerificationToken = token.trim();
+    pendingVerificationStatus = statusVerifikasi.trim().isNotEmpty
+        ? statusVerifikasi.trim().toLowerCase()
+        : 'menunggu';
+    pendingVerificationNote = catatanVerifikasi.trim();
+    if (domisiliKota.trim().isNotEmpty) {
+      pendingVerificationDomisili = domisiliKota.trim();
+    }
+    if (kompetensi.trim().isNotEmpty) {
+      pendingVerificationKompetensi = kompetensi.trim();
+    }
+
+    technician.id = id;
+    technician.name = pendingVerificationName;
+    technician.phone = pendingVerificationPhone;
+    if (pendingVerificationDomisili.isNotEmpty) {
+      technician.domisiliKota = pendingVerificationDomisili;
+    }
+    if (pendingVerificationKompetensi.isNotEmpty) {
+      technician.kompetensi = pendingVerificationKompetensi;
+    }
+    technician.statusVerifikasi = pendingVerificationStatus;
+    technician.catatanVerifikasi = pendingVerificationNote;
+    technician.isApproved = pendingVerificationStatus == 'disetujui';
+    notifyListeners();
+  }
+
+  void clearPendingVerificationSession() {
+    pendingVerificationId = 0;
+    pendingVerificationName = '';
+    pendingVerificationPhone = '';
+    pendingVerificationPin = '';
+    pendingVerificationToken = '';
+    pendingVerificationStatus = 'menunggu';
+    pendingVerificationNote = '';
+    pendingVerificationDomisili = '';
+    pendingVerificationKompetensi = '';
+    notifyListeners();
+  }
 
   bool get hasIncomingOrder => pesananTersedia.isNotEmpty;
   bool get hasActiveOrder => pesananAktif.isNotEmpty;
@@ -929,9 +1159,12 @@ class OrderState extends ChangeNotifier {
     required String name,
     required String phone,
     required String statusKetersediaan,
+    String? statusVerifikasi,
     String? domisiliKota,
     String? kompetensi,
     double? ratingRata,
+    double? latitude,
+    double? longitude,
   }) {
     technician.id = id;
     if (name.trim().isNotEmpty) {
@@ -939,6 +1172,10 @@ class OrderState extends ChangeNotifier {
     }
     if (phone.trim().isNotEmpty) {
       technician.phone = phone.trim();
+    }
+    if (statusVerifikasi != null && statusVerifikasi.trim().isNotEmpty) {
+      technician.statusVerifikasi = statusVerifikasi.trim().toLowerCase();
+      technician.isApproved = technician.statusVerifikasi == 'disetujui';
     }
     if (domisiliKota != null) {
       technician.domisiliKota = domisiliKota.trim();
@@ -949,11 +1186,36 @@ class OrderState extends ChangeNotifier {
     if (ratingRata != null) {
       technician.rating = ratingRata;
     }
+    if (latitude != null && latitude.abs() > 0.0001) {
+      technician.latitude = latitude;
+    }
+    if (longitude != null && longitude.abs() > 0.0001) {
+      technician.longitude = longitude;
+    }
     technician.statusKetersediaan = statusKetersediaan.trim().isNotEmpty
         ? statusKetersediaan.trim()
         : 'offline';
     isOnline = technician.isOnline;
     notifyListeners();
+  }
+
+  void updateTechnicianCoordinates({
+    required double latitude,
+    required double longitude,
+  }) {
+    if (latitude.isNaN ||
+        longitude.isNaN ||
+        latitude.abs() <= 0.0001 ||
+        longitude.abs() <= 0.0001) {
+      return;
+    }
+    final bool changed = technician.latitude != latitude ||
+        technician.longitude != longitude;
+    technician.latitude = latitude;
+    technician.longitude = longitude;
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   void applyDashboardData(Map<String, dynamic> data) {
@@ -1001,9 +1263,37 @@ class OrderState extends ChangeNotifier {
       isOnline = technician.isOnline;
     }
 
+    if (data.containsKey('status_verifikasi')) {
+      final String verif =
+          (data['status_verifikasi'] ?? '').toString().trim().toLowerCase();
+      if (verif.isNotEmpty) {
+        technician.statusVerifikasi = verif;
+        technician.isApproved = verif == 'disetujui';
+      }
+    }
+
+    final dynamic rawTechLat = OrderModel._firstNonEmpty([
+      data['lat_terakhir'],
+      data['lokasi_lat'],
+      data['latitude'],
+      data['lat'],
+    ]);
+    final dynamic rawTechLng = OrderModel._firstNonEmpty([
+      data['lng_terakhir'],
+      data['lokasi_lng'],
+      data['longitude'],
+      data['lng'],
+    ]);
+    if (rawTechLat != null) {
+      technician.latitude = OrderModel._parseDouble(rawTechLat);
+    }
+    if (rawTechLng != null) {
+      technician.longitude = OrderModel._parseDouble(rawTechLng);
+    }
+
     final List<OrderModel> parsedTersedia = _parseOrderList(
       data['pesanan_tersedia'],
-    );
+    ).where((o) => !isOrderRejectedLocally(o)).toList();
     final List<OrderModel> parsedAktif = _parseOrderList(
       data['pesanan_aktif'],
     );
@@ -1033,10 +1323,7 @@ class OrderState extends ChangeNotifier {
     pesananAktif = activeRunning;
     riwayatPesanan = mergedHistory;
 
-    jumlahPesananMasuk = OrderModel._parseInt(
-      data['jumlah_pesanan_masuk'],
-      fallback: parsedTersedia.length,
-    );
+    jumlahPesananMasuk = parsedTersedia.length;
     jumlahProses = activeRunning.length;
     final int completedInHistory =
         mergedHistory.where((o) => o.isCompleted).length;
@@ -1158,6 +1445,8 @@ class OrderState extends ChangeNotifier {
     technician.rating = 0.0;
     technician.reviewsCount = 0;
     technician.statusKetersediaan = 'offline';
+    technician.latitude = null;
+    technician.longitude = null;
     isOnline = false;
     jumlahPesananMasuk = 0;
     jumlahProses = 0;
@@ -1165,13 +1454,75 @@ class OrderState extends ChangeNotifier {
     pesananTersedia = <OrderModel>[];
     pesananAktif = <OrderModel>[];
     riwayatPesanan = <OrderModel>[];
+    locallyRejectedOrderIds.clear();
+    locallyRejectedOrderCodes.clear();
+    pendingVerificationId = 0;
+    pendingVerificationName = '';
+    pendingVerificationPhone = '';
+    pendingVerificationPin = '';
+    pendingVerificationToken = '';
+    pendingVerificationStatus = 'menunggu';
+    pendingVerificationNote = '';
+    pendingVerificationDomisili = '';
+    pendingVerificationKompetensi = '';
     selectedOrder = null;
     lastRejectReason = null;
     notifyListeners();
   }
 
+  bool isOrderRejectedLocally(OrderModel order) {
+    if (order.orderId > 0 && locallyRejectedOrderIds.contains(order.orderId)) {
+      return true;
+    }
+    if (order.id.isNotEmpty && locallyRejectedOrderCodes.contains(order.id)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Menyembunyikan pesanan masuk secara lokal untuk teknisi ini
+  /// tanpa menghapus data pesanan di database.
+  void rejectOrderLocally(OrderModel order, {String reason = ''}) {
+    if (order.orderId > 0) {
+      locallyRejectedOrderIds.add(order.orderId);
+    }
+    if (order.id.isNotEmpty) {
+      locallyRejectedOrderCodes.add(order.id);
+    }
+    pesananTersedia.removeWhere(
+      (o) =>
+          (order.orderId > 0 && o.orderId == order.orderId) ||
+          (order.id.isNotEmpty && o.id == order.id),
+    );
+    jumlahPesananMasuk = pesananTersedia.length;
+    if (reason.isNotEmpty) {
+      lastRejectReason = reason;
+    }
+    notifyListeners();
+  }
+
   // Kompatibilitas layar detail sekunder
-  void acceptOrder() {
+  void acceptOrder([OrderModel? target]) {
+    if (target != null) {
+      pesananTersedia.removeWhere(
+        (o) =>
+            (target.orderId > 0 && o.orderId == target.orderId) ||
+            (target.id.isNotEmpty && o.id == target.id),
+      );
+      final accepted = target.copyWith(status: 'menuju_lokasi');
+      accepted.isAccepted = true;
+      pesananAktif.removeWhere(
+        (o) =>
+            (accepted.orderId > 0 && o.orderId == accepted.orderId) ||
+            (accepted.id.isNotEmpty && o.id == accepted.id),
+      );
+      pesananAktif.insert(0, accepted);
+      selectedOrder = accepted;
+      jumlahPesananMasuk = pesananTersedia.length;
+      jumlahProses = pesananAktif.length;
+      notifyListeners();
+      return;
+    }
     if (pesananTersedia.isNotEmpty) {
       final order = pesananTersedia.removeAt(0);
       order.isAccepted = true;
@@ -1184,9 +1535,13 @@ class OrderState extends ChangeNotifier {
   }
 
   void rejectOrder({String reason = ''}) {
+    if (selectedOrder != null) {
+      rejectOrderLocally(selectedOrder!, reason: reason);
+      return;
+    }
     if (pesananTersedia.isNotEmpty) {
-      pesananTersedia.removeAt(0);
-      jumlahPesananMasuk = pesananTersedia.length;
+      rejectOrderLocally(pesananTersedia.first, reason: reason);
+      return;
     }
     lastRejectReason = reason;
     notifyListeners();

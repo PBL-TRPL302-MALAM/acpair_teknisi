@@ -121,35 +121,66 @@ class ApiService {
     required String pin,
     required String domisiliKota,
     required String kompetensi,
+    int? teknisiId,
+    double? latitude,
+    double? longitude,
     String? dokumenVerifikasiPath,
+    String? dokumenPendukungPath,
   }) async {
     final uri = Uri.parse('$baseUrl/auth/register/teknisi');
+    final bool hasCoords = latitude != null &&
+        longitude != null &&
+        !latitude.isNaN &&
+        !longitude.isNaN &&
+        latitude.abs() > 0.0001 &&
+        longitude.abs() > 0.0001;
     final Map<String, String> fields = {
       'nama': nama.trim(),
       'no_telepon': normalizePhone(noTelepon),
       'pin': pin.trim(),
       'domisili_kota': domisiliKota.trim(),
       'kompetensi': kompetensi.trim(),
+      if (teknisiId != null && teknisiId > 0)
+        'teknisi_id': teknisiId.toString(),
+      if (hasCoords) 'latitude': latitude.toString(),
+      if (hasCoords) 'longitude': longitude.toString(),
+      if (hasCoords) 'lat_terakhir': latitude.toString(),
+      if (hasCoords) 'lng_terakhir': longitude.toString(),
     };
 
     try {
       final http.Response response;
-      final String? trimmedPath = dokumenVerifikasiPath?.trim();
-      final bool hasFile = !kIsWeb &&
-          trimmedPath != null &&
-          trimmedPath.isNotEmpty &&
-          File(trimmedPath).existsSync();
+      final String? trimmedVerifikasiPath = dokumenVerifikasiPath?.trim();
+      final String? trimmedPendukungPath = dokumenPendukungPath?.trim();
+      final bool hasVerifikasiFile = !kIsWeb &&
+          trimmedVerifikasiPath != null &&
+          trimmedVerifikasiPath.isNotEmpty &&
+          File(trimmedVerifikasiPath).existsSync();
+      final bool hasPendukungFile = !kIsWeb &&
+          trimmedPendukungPath != null &&
+          trimmedPendukungPath.isNotEmpty &&
+          File(trimmedPendukungPath).existsSync();
 
-      if (hasFile) {
+      if (hasVerifikasiFile || hasPendukungFile) {
         final request = http.MultipartRequest('POST', uri)
           ..headers['Accept'] = 'application/json'
-          ..fields.addAll(fields)
-          ..files.add(
+          ..fields.addAll(fields);
+        if (hasVerifikasiFile) {
+          request.files.add(
             await http.MultipartFile.fromPath(
               'dokumen_verifikasi',
-              trimmedPath,
+              trimmedVerifikasiPath,
             ),
           );
+        }
+        if (hasPendukungFile) {
+          request.files.add(
+            await http.MultipartFile.fromPath(
+              'dokumen_pendukung',
+              trimmedPendukungPath,
+            ),
+          );
+        }
         final streamedResponse = await request.send().timeout(_timeout);
         response = await http.Response.fromStream(streamedResponse);
       } else {
@@ -202,6 +233,41 @@ class ApiService {
     }
   }
 
+  static String normalizeVerificationStatus(dynamic rawStatus, {String? rawMessage}) {
+    final String s = (rawStatus ?? '').toString().trim().toLowerCase();
+    if (s == 'disetujui' ||
+        s == 'approved' ||
+        s == 'aktif' ||
+        s == 'active' ||
+        s == 'verified' ||
+        s == 'terverifikasi') {
+      return 'disetujui';
+    }
+    if (s == 'menunggu' ||
+        s == 'pending' ||
+        s == 'waiting' ||
+        s == 'menunggu_verifikasi' ||
+        s == 'belum_diverifikasi' ||
+        s == 'unverified') {
+      return 'menunggu';
+    }
+    if (s == 'ditolak' || s == 'rejected' || s == 'tolak') {
+      return 'ditolak';
+    }
+
+    final String msg = (rawMessage ?? '').toString().trim().toLowerCase();
+    if (msg.contains('menunggu verifikasi') ||
+        msg.contains('belum diverifikasi') ||
+        msg.contains('sedang diverifikasi') ||
+        msg.contains('pending')) {
+      return 'menunggu';
+    }
+    if (msg.contains('ditolak') || msg.contains('rejected')) {
+      return 'ditolak';
+    }
+    return '';
+  }
+
   /// POST /auth/login
   static Future<ApiResponse> loginTeknisi({
     required String noTelepon,
@@ -224,14 +290,111 @@ class ApiService {
           .timeout(_timeout);
 
       final body = _tryDecodeJson(response.body);
-      final bool isSuccess = response.statusCode >= 200 &&
+      final Map<String, dynamic> dataMap =
+          _asMap(body['data']) ?? <String, dynamic>{};
+
+      final Map<String, dynamic> userMap = _asMap(dataMap['teknisi']) ??
+          _asMap(dataMap['user']) ??
+          _asMap(body['teknisi']) ??
+          _asMap(body['user']) ??
+          ((dataMap.containsKey('id') ||
+                  dataMap.containsKey('nama') ||
+                  dataMap.containsKey('status_verifikasi'))
+              ? dataMap
+              : <String, dynamic>{});
+
+      final Map<String, dynamic>? nestedTeknisi = _asMap(userMap['teknisi']);
+
+      final int id = _toInt(
+        nestedTeknisi?['id'] ??
+            userMap['teknisi_id'] ??
+            userMap['id'] ??
+            dataMap['id'] ??
+            body['id'],
+      );
+
+      final String nama = (userMap['nama'] ??
+              userMap['name'] ??
+              nestedTeknisi?['nama'] ??
+              dataMap['nama'] ??
+              'Teknisi')
+          .toString();
+
+      final String savedPhone = (userMap['no_telepon'] ??
+              userMap['phone'] ??
+              nestedTeknisi?['no_telepon'] ??
+              dataMap['no_telepon'] ??
+              normalizedPhone)
+          .toString();
+
+      final String statusKetersediaan =
+          (nestedTeknisi?['status_ketersediaan'] ??
+                  userMap['status_ketersediaan'] ??
+                  dataMap['status_ketersediaan'] ??
+                  'offline')
+              .toString();
+
+      final String domisiliKota = (nestedTeknisi?['domisili_kota'] ??
+              userMap['domisili_kota'] ??
+              dataMap['domisili_kota'] ??
+              '')
+          .toString();
+
+      final String kompetensi = (nestedTeknisi?['kompetensi'] ??
+              userMap['kompetensi'] ??
+              dataMap['kompetensi'] ??
+              '')
+          .toString();
+
+      final double ratingRata = _toDouble(
+        nestedTeknisi?['rating_rata'] ??
+            userMap['rating_rata'] ??
+            dataMap['rating_rata'],
+        fallback: 0.0,
+      );
+
+      final dynamic rawStatusVerifikasi =
+          nestedTeknisi?['status_verifikasi'] ??
+              userMap['status_verifikasi'] ??
+              dataMap['status_verifikasi'] ??
+              body['status_verifikasi'] ??
+              nestedTeknisi?['status_akun'] ??
+              userMap['status_akun'] ??
+              dataMap['status_akun'] ??
+              body['status_akun'];
+
+      final String extractedMessage = _extractErrorMessage(
+        body,
+        (body['message'] ?? '').toString(),
+      );
+
+      final String normalizedVerifikasi = normalizeVerificationStatus(
+        rawStatusVerifikasi,
+        rawMessage: extractedMessage,
+      );
+
+      final String catatanVerifikasi = (nestedTeknisi?['catatan_verifikasi'] ??
+              nestedTeknisi?['alasan_penolakan'] ??
+              nestedTeknisi?['alasan_ditolak'] ??
+              nestedTeknisi?['catatan_admin'] ??
+              userMap['catatan_verifikasi'] ??
+              userMap['alasan_penolakan'] ??
+              userMap['alasan_ditolak'] ??
+              userMap['catatan_admin'] ??
+              dataMap['catatan_verifikasi'] ??
+              dataMap['alasan_penolakan'] ??
+              body['catatan_verifikasi'] ??
+              body['alasan_penolakan'] ??
+              '')
+          .toString()
+          .trim();
+
+      final bool isHttpSuccess = response.statusCode >= 200 &&
           response.statusCode < 300 &&
           body['success'] == true;
 
-      if (isSuccess) {
-        final Map<String, dynamic> dataMap =
-            _asMap(body['data']) ?? <String, dynamic>{};
-
+      // Jika kredensial valid namun status verifikasi masih 'menunggu' (baik HTTP 200 maupun 403)
+      if (normalizedVerifikasi == 'menunggu') {
         final String rawToken = (body['token'] ??
                 body['access_token'] ??
                 dataMap['token'] ??
@@ -240,72 +403,94 @@ class ApiService {
             .toString()
             .trim();
 
-        final Map<String, dynamic> userMap = _asMap(dataMap['teknisi']) ??
-            _asMap(dataMap['user']) ??
-            _asMap(body['teknisi']) ??
-            _asMap(body['user']) ??
-            ((dataMap.containsKey('id') || dataMap.containsKey('nama'))
-                ? dataMap
-                : <String, dynamic>{});
-
-        final Map<String, dynamic>? nestedTeknisi = _asMap(userMap['teknisi']);
-
-        final int id = _toInt(
-          nestedTeknisi?['id'] ?? userMap['teknisi_id'] ?? userMap['id'],
+        return ApiResponse(
+          success: true,
+          message: extractedMessage.isNotEmpty
+              ? extractedMessage
+              : 'Akun Anda sedang menunggu verifikasi Admin.',
+          data: {
+            'token': rawToken,
+            'id': id,
+            'nama': nama,
+            'no_telepon': savedPhone,
+            'pin': pin.trim(),
+            'status_verifikasi': 'menunggu',
+            'status_ketersediaan': 'offline',
+            'domisili_kota': domisiliKota,
+            'kompetensi': kompetensi,
+            'rating_rata': ratingRata,
+            'catatan_verifikasi': catatanVerifikasi,
+          },
+          statusCode: response.statusCode,
         );
+      }
+
+      // Jika status verifikasi 'ditolak'
+      if (normalizedVerifikasi == 'ditolak') {
+        return ApiResponse(
+          success: false,
+          message: extractedMessage.isNotEmpty
+              ? extractedMessage
+              : 'Pendaftaran akun teknisi Anda ditolak oleh Admin.',
+          data: {
+            'id': id,
+            'nama': nama,
+            'no_telepon': savedPhone,
+            'pin': pin.trim(),
+            'status_verifikasi': 'ditolak',
+            'domisili_kota': domisiliKota,
+            'kompetensi': kompetensi,
+            'catatan_verifikasi': catatanVerifikasi,
+          },
+          statusCode: response.statusCode,
+        );
+      }
+
+      if (isHttpSuccess) {
+        final String rawToken = (body['token'] ??
+                body['access_token'] ??
+                dataMap['token'] ??
+                dataMap['access_token'] ??
+                '')
+            .toString()
+            .trim();
 
         final String token =
             rawToken.isNotEmpty ? rawToken : (id > 0 ? 'teknisi_session_$id' : '');
 
-        final String nama = (userMap['nama'] ??
-                userMap['name'] ??
-                nestedTeknisi?['nama'] ??
-                'Teknisi')
-            .toString();
+        final dynamic rawLat = nestedTeknisi?['lat_terakhir'] ??
+            nestedTeknisi?['latitude'] ??
+            nestedTeknisi?['lokasi_lat'] ??
+            userMap['lat_terakhir'] ??
+            userMap['latitude'] ??
+            userMap['lokasi_lat'] ??
+            dataMap['lat_terakhir'] ??
+            dataMap['latitude'];
+        final dynamic rawLng = nestedTeknisi?['lng_terakhir'] ??
+            nestedTeknisi?['longitude'] ??
+            nestedTeknisi?['lokasi_lng'] ??
+            userMap['lng_terakhir'] ??
+            userMap['longitude'] ??
+            userMap['lokasi_lng'] ??
+            dataMap['lng_terakhir'] ??
+            dataMap['longitude'];
+        final double? latTerakhir =
+            rawLat != null ? _toDouble(rawLat, fallback: 0.0) : null;
+        final double? lngTerakhir =
+            rawLng != null ? _toDouble(rawLng, fallback: 0.0) : null;
 
-        final String savedPhone = (userMap['no_telepon'] ??
-                userMap['phone'] ??
-                nestedTeknisi?['no_telepon'] ??
-                normalizedPhone)
-            .toString();
-
-        final String statusKetersediaan =
-            (nestedTeknisi?['status_ketersediaan'] ??
-                    userMap['status_ketersediaan'] ??
-                    dataMap['status_ketersediaan'] ??
-                    'offline')
-                .toString();
-
-        final String domisiliKota = (nestedTeknisi?['domisili_kota'] ??
-                userMap['domisili_kota'] ??
-                dataMap['domisili_kota'] ??
-                '')
-            .toString();
-
-        final String kompetensi = (nestedTeknisi?['kompetensi'] ??
-                userMap['kompetensi'] ??
-                dataMap['kompetensi'] ??
-                '')
-            .toString();
-
-        final double ratingRata = _toDouble(
-          nestedTeknisi?['rating_rata'] ??
-              userMap['rating_rata'] ??
-              dataMap['rating_rata'],
-          fallback: 0.0,
+        await saveApprovedSession(
+          token: token,
+          id: id,
+          nama: nama,
+          noTelepon: savedPhone,
+          statusKetersediaan: statusKetersediaan,
+          domisiliKota: domisiliKota,
+          kompetensi: kompetensi,
+          ratingRata: ratingRata,
+          latTerakhir: latTerakhir,
+          lngTerakhir: lngTerakhir,
         );
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('token', token);
-        await prefs.setInt('id', id);
-        await prefs.setInt('user_id', id);
-        await prefs.setString('role', 'teknisi');
-        await prefs.setString('nama', nama);
-        await prefs.setString('no_telepon', savedPhone);
-        await prefs.setString('status_ketersediaan', statusKetersediaan);
-        await prefs.setString('domisili_kota', domisiliKota);
-        await prefs.setString('kompetensi', kompetensi);
-        await prefs.setDouble('rating_rata', ratingRata);
 
         final String message =
             (body['message'] ?? 'Login berhasil! Selamat datang, $nama.')
@@ -319,10 +504,15 @@ class ApiService {
             'id': id,
             'nama': nama,
             'no_telepon': savedPhone,
+            'status_verifikasi': 'disetujui',
             'status_ketersediaan': statusKetersediaan,
             'domisili_kota': domisiliKota,
             'kompetensi': kompetensi,
             'rating_rata': ratingRata,
+            if (latTerakhir != null && latTerakhir.abs() > 0.0001)
+              'lat_terakhir': latTerakhir,
+            if (lngTerakhir != null && lngTerakhir.abs() > 0.0001)
+              'lng_terakhir': lngTerakhir,
           },
           statusCode: response.statusCode,
         );
@@ -349,6 +539,177 @@ class ApiService {
         data: {'error': e.toString()},
       );
     }
+  }
+
+  /// Menyimpan sesi teknisi yang sudah disetujui (`disetujui`) ke SharedPreferences.
+  static Future<void> saveApprovedSession({
+    required String token,
+    required int id,
+    required String nama,
+    required String noTelepon,
+    required String statusKetersediaan,
+    String domisiliKota = '',
+    String kompetensi = '',
+    double ratingRata = 0.0,
+    double? latTerakhir,
+    double? lngTerakhir,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'token',
+      token.isNotEmpty ? token : (id > 0 ? 'teknisi_session_$id' : 'approved_session'),
+    );
+    if (id > 0) {
+      await prefs.setInt('id', id);
+      await prefs.setInt('user_id', id);
+    }
+    await prefs.setString('role', 'teknisi');
+    await prefs.setString('nama', nama);
+    await prefs.setString('no_telepon', noTelepon);
+    await prefs.setString('status_verifikasi', 'disetujui');
+    await prefs.setString('status_ketersediaan', statusKetersediaan);
+    await prefs.setString('domisili_kota', domisiliKota);
+    await prefs.setString('kompetensi', kompetensi);
+    await prefs.setDouble('rating_rata', ratingRata);
+    if (latTerakhir != null &&
+        lngTerakhir != null &&
+        latTerakhir.abs() > 0.0001 &&
+        lngTerakhir.abs() > 0.0001) {
+      await prefs.setDouble('last_latitude', latTerakhir);
+      await prefs.setDouble('last_longitude', lngTerakhir);
+    }
+  }
+
+  /// Mengecek status verifikasi akun teknisi ke API Laravel (untuk tombol "Cek Status" di Waiting Room).
+  /// 1. Jika `noTelepon` & `pin` tersedia, memanggil `loginTeknisi` (`POST /api/auth/login`).
+  /// 2. Jika `teknisiId > 0`, juga memeriksa `GET /api/teknisi/{id}/dashboard` atau `GET /api/teknisi/{id}`.
+  static Future<ApiResponse> checkTechnicianVerificationStatus({
+    int? teknisiId,
+    String? noTelepon,
+    String? pin,
+    String? token,
+  }) async {
+    final String cleanPhone = (noTelepon ?? '').trim();
+    final String cleanPin = (pin ?? '').trim();
+
+    if (cleanPhone.isNotEmpty && cleanPin.length == 6) {
+      final loginRes = await loginTeknisi(
+        noTelepon: cleanPhone,
+        pin: cleanPin,
+      );
+      final String verifStatus =
+          (loginRes.data?['status_verifikasi'] ?? '').toString().toLowerCase();
+      if (verifStatus == 'disetujui' ||
+          verifStatus == 'menunggu' ||
+          verifStatus == 'ditolak') {
+        return loginRes;
+      }
+      if (!loginRes.success && (teknisiId == null || teknisiId <= 0)) {
+        return loginRes;
+      }
+    }
+
+    if (teknisiId != null && teknisiId > 0) {
+      final List<Uri> endpoints = [
+        Uri.parse('$baseUrl/teknisi/$teknisiId/status-verifikasi'),
+        Uri.parse('$baseUrl/teknisi/$teknisiId/dashboard'),
+        Uri.parse('$baseUrl/teknisi/$teknisiId'),
+      ];
+
+      for (final uri in endpoints) {
+        try {
+          final res = await http
+              .get(uri, headers: _headers(token: token))
+              .timeout(const Duration(seconds: 8));
+          if (res.statusCode < 200 || res.statusCode >= 500) continue;
+
+          final body = _tryDecodeJson(res.body);
+          final Map<String, dynamic> root = _asMap(body['data']) ?? body;
+          final Map<String, dynamic> tekMap =
+              _asMap(root['teknisi']) ?? _asMap(root['user']) ?? root;
+
+          final dynamic rawStatus = tekMap['status_verifikasi'] ??
+              root['status_verifikasi'] ??
+              body['status_verifikasi'] ??
+              tekMap['status_akun'] ??
+              root['status_akun'];
+          final String msg = _extractErrorMessage(
+            body,
+            (body['message'] ?? '').toString(),
+          );
+          final String status = normalizeVerificationStatus(
+            rawStatus,
+            rawMessage: msg,
+          );
+          if (status.isEmpty) continue;
+
+          final String nama =
+              (tekMap['nama'] ?? tekMap['name'] ?? 'Teknisi').toString();
+          final String phone =
+              (tekMap['no_telepon'] ?? tekMap['phone'] ?? cleanPhone).toString();
+          final String statusKetersediaan =
+              (tekMap['status_ketersediaan'] ?? 'offline').toString();
+          final String domisiliKota =
+              (tekMap['domisili_kota'] ?? '').toString();
+          final String kompetensi = (tekMap['kompetensi'] ?? '').toString();
+          final double ratingRata =
+              _toDouble(tekMap['rating_rata'], fallback: 0.0);
+          final String catatan = (tekMap['catatan_verifikasi'] ??
+                  tekMap['alasan_penolakan'] ??
+                  tekMap['catatan_admin'] ??
+                  root['catatan_verifikasi'] ??
+                  root['alasan_penolakan'] ??
+                  '')
+              .toString()
+              .trim();
+
+          if (status == 'disetujui') {
+            final String resolvedToken = (token != null && token.isNotEmpty)
+                ? token
+                : 'teknisi_session_$teknisiId';
+            await saveApprovedSession(
+              token: resolvedToken,
+              id: teknisiId,
+              nama: nama,
+              noTelepon: phone,
+              statusKetersediaan: statusKetersediaan,
+              domisiliKota: domisiliKota,
+              kompetensi: kompetensi,
+              ratingRata: ratingRata,
+            );
+          }
+
+          return ApiResponse(
+            success: status != 'ditolak',
+            message: msg.isNotEmpty
+                ? msg
+                : (status == 'disetujui'
+                    ? 'Akun teknisi Anda telah disetujui oleh Admin!'
+                    : (status == 'ditolak'
+                        ? 'Verifikasi akun teknisi ditolak oleh Admin.'
+                        : 'Akun Anda masih menunggu verifikasi Admin.')),
+            data: {
+              'id': teknisiId,
+              'token': token ?? 'teknisi_session_$teknisiId',
+              'nama': nama,
+              'no_telepon': phone,
+              'status_verifikasi': status,
+              'status_ketersediaan': statusKetersediaan,
+              'domisili_kota': domisiliKota,
+              'kompetensi': kompetensi,
+              'rating_rata': ratingRata,
+              'catatan_verifikasi': catatan,
+            },
+            statusCode: res.statusCode,
+          );
+        } catch (_) {}
+      }
+    }
+
+    return const ApiResponse(
+      success: false,
+      message: 'Tidak dapat memeriksa status verifikasi. Pastikan server aktif.',
+    );
   }
 
   /// GET /teknisi/{id}/dashboard
@@ -452,6 +813,17 @@ class ApiService {
               prefs.getString('status_ketersediaan') ??
               'offline')
           .toString();
+      final String rawVerif = (teknisiMap['status_verifikasi'] ??
+              root['status_verifikasi'] ??
+              teknisiMap['status_akun'] ??
+              root['status_akun'] ??
+              prefs.getString('status_verifikasi') ??
+              'disetujui')
+          .toString()
+          .trim();
+      final String normalizedVerif = normalizeVerificationStatus(rawVerif);
+      final String statusVerifikasi =
+          normalizedVerif.isNotEmpty ? normalizedVerif : 'disetujui';
       final double ratingRata = _toDouble(
         teknisiMap['rating_rata'] ??
             root['rating_rata'] ??
@@ -478,12 +850,43 @@ class ApiService {
         fallback: riwayatPesanan.length,
       );
 
+      final dynamic rawTechLat = teknisiMap['lat_terakhir'] ??
+          teknisiMap['latitude'] ??
+          teknisiMap['lokasi_lat'] ??
+          teknisiMap['lat'] ??
+          root['lat_terakhir'] ??
+          root['latitude'] ??
+          root['lokasi_lat'] ??
+          prefs.getDouble('last_latitude');
+      final dynamic rawTechLng = teknisiMap['lng_terakhir'] ??
+          teknisiMap['longitude'] ??
+          teknisiMap['lokasi_lng'] ??
+          teknisiMap['lng'] ??
+          root['lng_terakhir'] ??
+          root['longitude'] ??
+          root['lokasi_lng'] ??
+          prefs.getDouble('last_longitude');
+
+      final double? techLat =
+          rawTechLat != null ? _toDouble(rawTechLat, fallback: 0.0) : null;
+      final double? techLng =
+          rawTechLng != null ? _toDouble(rawTechLng, fallback: 0.0) : null;
+      final bool hasValidTechCoord = techLat != null &&
+          techLng != null &&
+          techLat.abs() > 0.0001 &&
+          techLng.abs() > 0.0001;
+
       await prefs.setString('nama', nama);
       await prefs.setString('no_telepon', noTelepon);
+      await prefs.setString('status_verifikasi', statusVerifikasi);
       await prefs.setString('status_ketersediaan', statusKetersediaan);
       await prefs.setString('domisili_kota', domisiliKota);
       await prefs.setString('kompetensi', kompetensi);
       await prefs.setDouble('rating_rata', ratingRata);
+      if (hasValidTechCoord) {
+        await prefs.setDouble('last_latitude', techLat);
+        await prefs.setDouble('last_longitude', techLng);
+      }
 
       return ApiResponse(
         success: true,
@@ -494,12 +897,17 @@ class ApiService {
           'no_telepon': noTelepon,
           'domisili_kota': domisiliKota,
           'kompetensi': kompetensi,
+          'status_verifikasi': statusVerifikasi,
           'status_ketersediaan': statusKetersediaan,
           'rating_rata': ratingRata,
           'jumlah_ulasan': jumlahUlasan,
           'jumlah_pesanan_masuk': jumlahPesananMasuk,
           'jumlah_proses': jumlahProses,
           'jumlah_selesai': jumlahSelesai,
+          if (hasValidTechCoord) 'lat_terakhir': techLat,
+          if (hasValidTechCoord) 'lng_terakhir': techLng,
+          if (hasValidTechCoord) 'latitude': techLat,
+          if (hasValidTechCoord) 'longitude': techLng,
           'pesanan_tersedia': pesananTersedia,
           'pesanan_aktif': pesananAktif,
           'riwayat_pesanan': riwayatPesanan,
@@ -1345,13 +1753,18 @@ class ApiService {
     }
   }
 
-  /// Mengecek apakah sesi masuk teknisi (`token` serta `id` / `user_id`) sudah ada dan tidak kosong
+  /// Mengecek apakah sesi masuk teknisi (`token` serta `id` / `user_id`) sudah ada, tidak kosong, dan bukan status menunggu/ditolak
   static Future<bool> hasActiveSession() async {
     final prefs = await SharedPreferences.getInstance();
     final String token = (prefs.getString('token') ?? '').trim();
     final dynamic rawId = prefs.get('id') ?? prefs.get('user_id');
     final int id = _toInt(rawId);
     final String idStr = (rawId?.toString() ?? '').trim();
+    final String verif =
+        (prefs.getString('status_verifikasi') ?? 'disetujui').trim().toLowerCase();
+    if (verif == 'menunggu' || verif == 'ditolak') {
+      return false;
+    }
     return token.isNotEmpty && (id > 0 || (idStr.isNotEmpty && idStr != '0'));
   }
 
@@ -1369,11 +1782,132 @@ class ApiService {
       'id': id,
       'nama': nama ?? 'Teknisi',
       'no_telepon': prefs.getString('no_telepon') ?? '',
+      'status_verifikasi':
+          prefs.getString('status_verifikasi') ?? 'disetujui',
       'status_ketersediaan': prefs.getString('status_ketersediaan') ?? 'offline',
       'domisili_kota': prefs.getString('domisili_kota') ?? '',
       'kompetensi': prefs.getString('kompetensi') ?? '',
       'rating_rata': prefs.getDouble('rating_rata') ?? 0.0,
+      'last_latitude': prefs.getDouble('last_latitude'),
+      'last_longitude': prefs.getDouble('last_longitude'),
     };
+  }
+
+  /// Mengirim posisi koordinat terbaru teknisi ke backend Laravel agar
+  /// tabel `teknisi` (`lat_terakhir`, `lng_terakhir`) dan `tracking_log` ikut terbarui.
+  static Future<ApiResponse> updateTechnicianLocation({
+    required double latitude,
+    required double longitude,
+    int? teknisiId,
+    int? orderId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedTeknisiId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final String authToken = prefs.getString('token') ?? '';
+    final String currentStatus =
+        prefs.getString('status_ketersediaan') ?? 'online';
+
+    await prefs.setDouble('last_latitude', latitude);
+    await prefs.setDouble('last_longitude', longitude);
+
+    if (resolvedTeknisiId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan.',
+      );
+    }
+
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'teknisi_id': resolvedTeknisiId,
+      'latitude': latitude,
+      'longitude': longitude,
+      'lat': latitude,
+      'lng': longitude,
+      'lat_terakhir': latitude,
+      'lng_terakhir': longitude,
+      'lokasi_lat': latitude,
+      'lokasi_lng': longitude,
+      'status_ketersediaan': currentStatus,
+      if (orderId != null && orderId > 0) 'order_id': orderId,
+    };
+
+    bool updatedAny = false;
+
+    // 1. Jika ada pesanan aktif, kirim ke endpoint tracking pesanan (tracking_log)
+    if (orderId != null && orderId > 0) {
+      final List<Uri> orderTrackingEndpoints = <Uri>[
+        Uri.parse('$baseUrl/orders/$orderId/tracking'),
+        Uri.parse('$baseUrl/orders/$orderId/lokasi'),
+        Uri.parse('$baseUrl/tracking'),
+      ];
+      for (final uri in orderTrackingEndpoints) {
+        try {
+          final res = await http
+              .post(
+                uri,
+                headers: _headers(token: authToken),
+                body: jsonEncode(payload),
+              )
+              .timeout(const Duration(seconds: 6));
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            updatedAny = true;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2. Kirim ke endpoint lokasi teknisi atau fallback ke PATCH /teknisi/{id}/status
+    final List<({String method, Uri uri})> techLocationEndpoints = [
+      (
+        method: 'PATCH',
+        uri: Uri.parse('$baseUrl/teknisi/$resolvedTeknisiId/lokasi'),
+      ),
+      (
+        method: 'POST',
+        uri: Uri.parse('$baseUrl/teknisi/$resolvedTeknisiId/lokasi'),
+      ),
+      (
+        method: 'PATCH',
+        uri: Uri.parse('$baseUrl/teknisi/$resolvedTeknisiId/status'),
+      ),
+    ];
+
+    for (final ep in techLocationEndpoints) {
+      try {
+        final http.Response res = ep.method == 'POST'
+            ? await http
+                .post(
+                  ep.uri,
+                  headers: _headers(token: authToken),
+                  body: jsonEncode(payload),
+                )
+                .timeout(const Duration(seconds: 6))
+            : await http
+                .patch(
+                  ep.uri,
+                  headers: _headers(token: authToken),
+                  body: jsonEncode(payload),
+                )
+                .timeout(const Duration(seconds: 6));
+
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          updatedAny = true;
+          break;
+        }
+      } catch (_) {}
+    }
+
+    return ApiResponse(
+      success: updatedAny,
+      message: updatedAny
+          ? 'Lokasi GPS teknisi berhasil diperbarui.'
+          : 'Koordinat disimpan secara lokal.',
+      data: {
+        'latitude': latitude,
+        'longitude': longitude,
+      },
+    );
   }
 
   /// Hapus data sesi saat logout
@@ -1385,6 +1919,7 @@ class ApiService {
     await prefs.remove('role');
     await prefs.remove('nama');
     await prefs.remove('no_telepon');
+    await prefs.remove('status_verifikasi');
     await prefs.remove('status_ketersediaan');
     await prefs.remove('domisili_kota');
     await prefs.remove('kompetensi');

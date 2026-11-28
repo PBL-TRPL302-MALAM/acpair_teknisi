@@ -114,7 +114,7 @@ class _SplashScreenState extends State<SplashScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Image.asset(
-                  'assets/images/logo_acpair.png',
+                  'assets/images/acpair_teknisi.png',
                   width: 170,
                   height: 170,
                   fit: BoxFit.contain,

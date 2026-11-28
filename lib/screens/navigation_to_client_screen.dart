@@ -1,10 +1,17 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/order_data.dart';
+import '../services/api_service.dart';
+import '../services/location_service.dart';
 import '../theme/app_colors.dart';
-import 'arrival_at_client_screen.dart';
+import '../widgets/interactive_route_map.dart';
+import 'service_execution_screen.dart';
 
 class NavigationToClientScreen extends StatefulWidget {
-  const NavigationToClientScreen({super.key});
+  final OrderModel? order;
+
+  const NavigationToClientScreen({super.key, this.order});
 
   @override
   State<NavigationToClientScreen> createState() =>
@@ -12,16 +19,134 @@ class NavigationToClientScreen extends StatefulWidget {
 }
 
 class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
+  final OrderState _orderState = OrderState();
+  Timer? _gpsPollingTimer;
+  OrderModel? _freshOrder;
+  double? _techLat;
+  double? _techLng;
+  bool _isArriving = false;
+
+  OrderModel get _order =>
+      _freshOrder ?? widget.order ?? _orderState.incomingOrder;
+
+  double? get _resolvedTechLat => _techLat ?? _orderState.technician.latitude;
+  double? get _resolvedTechLng => _techLng ?? _orderState.technician.longitude;
+
+  String get _distanceLabel => _order.formattedDistanceKm(
+        techLat: _resolvedTechLat,
+        techLng: _resolvedTechLng,
+      );
+
+  String get _etaLabel => _order.formattedEta(
+        techLat: _resolvedTechLat,
+        techLng: _resolvedTechLng,
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _techLat = _orderState.technician.latitude;
+    _techLng = _orderState.technician.longitude;
+    _initLiveTracking();
+  }
+
+  @override
+  void dispose() {
+    _gpsPollingTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initLiveTracking() async {
+    await LocationService.requestPermission();
+    await Future.wait([
+      _refreshGps(),
+      _fetchFreshOrder(),
+    ]);
+    _gpsPollingTimer?.cancel();
+    _gpsPollingTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _refreshGps(),
+    );
+  }
+
+  Future<void> _fetchFreshOrder() async {
+    final int oid = _order.orderId;
+    if (oid <= 0) return;
+    final res = await ApiService.getOrderDetail(orderId: oid);
+    if (!mounted || !res.success || res.data == null) return;
+    setState(() {
+      _freshOrder = OrderModel.fromJson(res.data!);
+    });
+  }
+
+  Future<void> _refreshGps() async {
+    final GeoPoint? pt = await LocationService.getCurrentTechnicianPosition(
+      activeOrderId: _order.orderId > 0 ? _order.orderId : null,
+      syncToBackend: true,
+    );
+    if (!mounted || pt == null || !pt.isValid) return;
+    setState(() {
+      _techLat = pt.latitude;
+      _techLng = pt.longitude;
+    });
+  }
+
+  Future<void> _handleArriveAndStartWork() async {
+    final OrderModel order = _order;
+    if (_isArriving) return;
+
+    setState(() {
+      _isArriving = true;
+    });
+
+    try {
+      if (order.orderId > 0) {
+        await ApiService.updateOrderStatus(
+          orderId: order.orderId,
+          status: 'dikerjakan',
+          latitude: _resolvedTechLat,
+          longitude: _resolvedTechLng,
+        );
+      }
+      final OrderModel workingOrder = order.copyWith(status: 'dikerjakan');
+      _orderState.selectedOrder = workingOrder;
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ServiceExecutionScreen(order: workingOrder),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isArriving = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final double screenHeight = MediaQuery.of(context).size.height;
+    final double? tLat = _resolvedTechLat;
+    final double? tLng = _resolvedTechLng;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
       body: Stack(
         children: [
-          // 1. Simulated Live Vector Map Canvas
+          // 1. Peta Interaktif Asli (OpenStreetMap) dengan Marker Real-Time
           Positioned.fill(
-            child: CustomPaint(
-              painter: _NavigationMapPainter(),
+            child: InteractiveRouteMap(
+              techLat: tLat,
+              techLng: tLng,
+              customerLat: _order.latitude,
+              customerLng: _order.longitude,
+              techLabel: 'Posisi Anda',
+              customerLabel: _order.customerName,
+              height: screenHeight,
             ),
           ),
 
@@ -55,7 +180,6 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                     ),
                   ),
                   const Spacer(),
-                  // Status Pill: Menuju Lokasi Pelanggan
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -101,14 +225,15 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
             ),
           ),
 
-          // 3. Floating ETA Banner (Motorcycle • 1.8 km • 8 Menit lagi)
+          // 3. Floating ETA Banner
           Positioned(
-            top: 110,
+            top: 104,
             left: 20,
             right: 20,
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(30),
@@ -138,7 +263,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '1.8 km',
+                      _distanceLabel,
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
@@ -156,7 +281,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      '8 Menit lagi',
+                      _etaLabel,
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -178,43 +303,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
             ),
           ),
 
-          // 4. Floating Map Action Buttons (Right side)
-          Positioned(
-            right: 16,
-            top: 120,
-            child: Column(
-              children: [
-                _buildMapControlBtn(Icons.my_location_rounded, () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Pusatkan GPS pada posisi Anda saat ini.'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                }),
-                const SizedBox(height: 10),
-                _buildMapControlBtn(Icons.layers_outlined, () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Mengubah tampilan lapisan peta.'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                }),
-                const SizedBox(height: 10),
-                _buildMapControlBtn(Icons.traffic_rounded, () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Lapisan lalu lintas diaktifkan.'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-
-          // 5. Bottom Navigation Card Sheet
+          // 4. Bottom Navigation Card Sheet
           Align(
             alignment: Alignment.bottomCenter,
             child: Container(
@@ -240,7 +329,6 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Handle bar
                     Center(
                       child: Container(
                         width: 44,
@@ -251,9 +339,8 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // Order & Schedule Row
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -271,7 +358,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                                   ),
                                 ),
                                 TextSpan(
-                                  text: '#AC-88219',
+                                  text: _order.id,
                                   style: GoogleFonts.plusJakartaSans(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
@@ -293,7 +380,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            '• Jadwal: 14.00 - 15.30',
+                            '• ${_order.time}',
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -304,7 +391,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                       ],
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
 
                     // Customer Card
                     Container(
@@ -317,27 +404,56 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                       child: Row(
                         children: [
                           Container(
-                            width: 44,
-                            height: 44,
-                            decoration: const BoxDecoration(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2FE),
                               shape: BoxShape.circle,
-                              image: DecorationImage(
-                                image: NetworkImage(
-                                  'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
-                                ),
-                                fit: BoxFit.cover,
+                              border: Border.all(
+                                color: const Color(0xFFBAE6FD),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              _order.customerName.trim().isNotEmpty
+                                  ? _order.customerName
+                                      .trim()
+                                      .split(RegExp(r'\s+'))
+                                      .where((p) => p.isNotEmpty)
+                                      .take(2)
+                                      .map((p) => p[0].toUpperCase())
+                                      .join()
+                                  : 'P',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
                               ),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              'Ibu Ratna Dewi',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _order.customerName,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                if (tLat != null && tLng != null)
+                                  Text(
+                                    'GPS Anda: ${tLat.toStringAsFixed(5)}, ${tLng.toStringAsFixed(5)}',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                           Container(
@@ -349,26 +465,20 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                             ),
                             child: IconButton(
                               icon: const Icon(
-                                Icons.phone_rounded,
+                                Icons.my_location_rounded,
                                 size: 18,
                                 color: AppColors.primary,
                               ),
-                              onPressed: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Menghubungi customer...'),
-                                  ),
-                                );
-                              },
+                              tooltip: 'Perbarui GPS',
+                              onPressed: _refreshGps,
                             ),
                           ),
                         ],
                       ),
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
 
-                    // Location Row
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -383,136 +493,53 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Jl. Melati Indah No. 12',
+                                _order.address,
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.textPrimary,
                                 ),
                               ),
-                              const SizedBox(height: 1),
-                              Text(
-                                'Kebayoran Baru, Jakarta Selatan (Pagar Putih depan Pos)',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppColors.textSecondary,
+                              if (_order.latitude != null &&
+                                  _order.longitude != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Tujuan: ${_order.latitude!.toStringAsFixed(6)}, ${_order.longitude!.toStringAsFixed(6)}',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
                       ],
                     ),
 
-                    const SizedBox(height: 12),
-
-                    // Service Card
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0F9FF),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFBAE6FD)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Icon(
-                              Icons.ac_unit_rounded,
-                              size: 18,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'LAYANAN TERJADWAL',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.primary,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Cuci AC & Cek Freon (2 Unit Daikin 1 PK)',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
                     const SizedBox(height: 14),
 
-                    // Button 1: Buka di Google Maps
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Membuka rute di aplikasi Google Maps...'),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.navigation_outlined, size: 16),
-                        label: Text(
-                          'Buka di Google Maps',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          side: const BorderSide(color: AppColors.primary),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    // Button 2: Sudah Sampai di Lokasi
                     SizedBox(
                       width: double.infinity,
                       height: 48,
                       child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.pushReplacement(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const ArrivalAtClientScreen(),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.check_circle_rounded, size: 18),
+                        onPressed:
+                            _isArriving ? null : _handleArriveAndStartWork,
+                        icon: _isArriving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_rounded, size: 18),
                         label: Text(
-                          'Sudah Sampai di Lokasi',
+                          _isArriving
+                              ? 'Memproses...'
+                              : 'Sudah Sampai & Mulai Pengerjaan',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -529,21 +556,20 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                       ),
                     ),
 
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
 
-                    // Status Perjalanan Subtext
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         const Icon(
                           Icons.sync,
-                          size: 14,
+                          size: 13,
                           color: AppColors.success,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Status perjalanan aktif: GPS otomatis memperbarui posisi Anda',
+                            'Tracking aktif: Posisi GPS Anda diperbarui otomatis setiap 5 detik ke server',
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -565,125 +591,4 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
       ),
     );
   }
-
-  Widget _buildMapControlBtn(IconData icon, VoidCallback onTap) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: IconButton(
-        icon: Icon(icon, color: AppColors.primary, size: 20),
-        onPressed: onTap,
-      ),
-    );
-  }
-}
-
-class _NavigationMapPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    // 1. Background Map Color
-    final backgroundPaint = Paint()..color = const Color(0xFFF1F5F9);
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), backgroundPaint);
-
-    // 2. City Blocks
-    final blockPaint = Paint()..color = const Color(0xFFE2E8F0);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(20, 150, size.width * 0.4, 180),
-        const Radius.circular(8),
-      ),
-      blockPaint,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(size.width * 0.52, 140, size.width * 0.42, 200),
-        const Radius.circular(8),
-      ),
-      blockPaint,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(20, 360, size.width * 0.42, 160),
-        const Radius.circular(8),
-      ),
-      blockPaint,
-    );
-
-    // Green Park zone
-    final parkPaint = Paint()..color = const Color(0xFFDCFCE7).withValues(alpha: 0.7);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(30, 280, 110, 100),
-        const Radius.circular(20),
-      ),
-      parkPaint,
-    );
-
-    // 3. Roads
-    final roadPaint = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 28
-      ..style = PaintingStyle.stroke;
-
-    // Road 1 (Vertical)
-    canvas.drawLine(
-      Offset(size.width * 0.28, 80),
-      Offset(size.width * 0.28, size.height * 0.7),
-      roadPaint,
-    );
-    // Road 2 (Horizontal - Jl. Melati Indah)
-    canvas.drawLine(
-      Offset(20, size.width * 0.55),
-      Offset(size.width - 20, size.width * 0.55),
-      roadPaint,
-    );
-    // Road 3 (Vertical Right)
-    canvas.drawLine(
-      Offset(size.width * 0.72, 120),
-      Offset(size.width * 0.72, 380),
-      roadPaint,
-    );
-
-    // 4. Blue Route Path
-    final routePaint = Paint()
-      ..color = AppColors.primary
-      ..strokeWidth = 5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    final routePath = Path()
-      ..moveTo(size.width * 0.28, 340) // Current technician pos
-      ..lineTo(size.width * 0.28, 220) // Turn corner
-      ..lineTo(size.width * 0.72, 220) // East along Jl. Melati Indah
-      ..lineTo(size.width * 0.72, 136) // Turn North to destination
-      ..lineTo(size.width * 0.56, 136);
-
-    canvas.drawPath(routePath, routePaint);
-
-    // 5. Destination Red Target Marker
-    final destPaint = Paint()..color = AppColors.error;
-    canvas.drawCircle(Offset(size.width * 0.56, 136), 6, destPaint);
-
-    // 6. Technician Marker (Blue circle with arrow)
-    final techPaint = Paint()..color = AppColors.primary;
-    canvas.drawCircle(Offset(size.width * 0.28, 340), 16, techPaint);
-    final techInner = Paint()..color = Colors.white;
-    canvas.drawCircle(Offset(size.width * 0.28, 340), 12, techInner);
-    final arrowPaint = Paint()..color = AppColors.primary;
-    canvas.drawCircle(Offset(size.width * 0.28, 340), 6, arrowPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

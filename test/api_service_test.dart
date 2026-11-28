@@ -41,6 +41,65 @@ void main() {
       expect(await ApiService.hasActiveSession(), isFalse);
       expect(await ApiService.getSavedSession(), isNull);
     });
+
+    test('normalizeVerificationStatus and pending verification session work properly', () async {
+      expect(
+        ApiService.normalizeVerificationStatus('menunggu'),
+        'menunggu',
+      );
+      expect(
+        ApiService.normalizeVerificationStatus('pending'),
+        'menunggu',
+      );
+      expect(
+        ApiService.normalizeVerificationStatus(
+          null,
+          rawMessage: 'Akun menunggu verifikasi Admin',
+        ),
+        'menunggu',
+      );
+      expect(
+        ApiService.normalizeVerificationStatus('disetujui'),
+        'disetujui',
+      );
+      expect(
+        ApiService.normalizeVerificationStatus('ditolak'),
+        'ditolak',
+      );
+
+      final orderState = OrderState();
+      orderState.clearTechnicianSession();
+      orderState.setPendingVerificationSession(
+        id: 19,
+        name: 'Budi Teknisi',
+        phone: '081299998888',
+        pin: '123456',
+        statusVerifikasi: 'menunggu',
+      );
+
+      expect(orderState.pendingVerificationId, 19);
+      expect(orderState.pendingVerificationName, 'Budi Teknisi');
+      expect(orderState.pendingVerificationPhone, '081299998888');
+      expect(orderState.pendingVerificationPin, '123456');
+      expect(orderState.pendingVerificationStatus, 'menunggu');
+      expect(orderState.technician.isApproved, isFalse);
+
+      // Setelah disetujui Admin, simpan ke SharedPreferences
+      SharedPreferences.setMockInitialValues({});
+      await ApiService.saveApprovedSession(
+        token: 'token_approved_19',
+        id: 19,
+        nama: 'Budi Teknisi',
+        noTelepon: '081299998888',
+        statusKetersediaan: 'offline',
+        domisiliKota: 'Jl. Merdeka No. 10, Bandung',
+        kompetensi: 'Keahlian: Cuci AC Inverter',
+      );
+      expect(await ApiService.hasActiveSession(), isTrue);
+      final saved = await ApiService.getSavedSession();
+      expect(saved?['id'], 19);
+      expect(saved?['token'], 'token_approved_19');
+    });
   });
 
   group('TechnicianRegistrationData', () {
@@ -50,6 +109,8 @@ void main() {
       expect(data.phone, isEmpty);
       expect(data.pin, isEmpty);
       expect(data.domisiliKota, isEmpty);
+      expect(data.latitude, isNull);
+      expect(data.longitude, isNull);
       expect(data.skills, isEmpty);
       expect(data.experience, isEmpty);
       expect(data.tools, isEmpty);
@@ -86,6 +147,49 @@ void main() {
         noTools.buildKompetensiSummary(),
         'Keahlian: Cuci AC Inverter | Pengalaman: < 1 Tahun',
       );
+    });
+
+    test('supports manual Alamat Domisili (Sesuai KTP) stored in domisiliKota', () {
+      final state = TechnicianState();
+      state.reset();
+
+      state.updateDomisiliKota(
+        'Jl. Soekarno Hatta No. 120, RT 03/RW 05, Kota Bandung',
+      );
+      expect(
+        state.data.domisiliKota,
+        'Jl. Soekarno Hatta No. 120, RT 03/RW 05, Kota Bandung',
+      );
+    });
+
+    test('prefillForResubmission parses existing technician profile and skills for rejected account', () {
+      final state = TechnicianState();
+      state.reset();
+
+      state.prefillForResubmission(
+        teknisiId: 27,
+        fullName: 'Rudi Hartono',
+        phone: '+62 81234567890',
+        pin: '654321',
+        domisiliKota: 'Jl. Cibaduyut No. 45, Bandung',
+        kompetensi:
+            'Keahlian: Cuci AC Inverter, Isi Freon R32 / R410A | Pengalaman: 3 - 5 Tahun | Alat Mandiri: Manifold Gauge & Pompa Vakum',
+        rejectionNote: 'Foto KTP kurang jelas / buram.',
+      );
+
+      expect(state.data.isResubmission, isTrue);
+      expect(state.data.teknisiId, 27);
+      expect(state.data.fullName, 'Rudi Hartono');
+      expect(state.data.phone, '081234567890');
+      expect(state.data.pin, '654321');
+      expect(state.data.domisiliKota, 'Jl. Cibaduyut No. 45, Bandung');
+      expect(state.data.rejectionNote, 'Foto KTP kurang jelas / buram.');
+      expect(
+        state.data.skills,
+        containsAll(['Cuci AC Inverter', 'Isi Freon R32 / R410A']),
+      );
+      expect(state.data.experience, '3 - 5 Tahun');
+      expect(state.data.tools, contains('Manifold Gauge & Pompa Vakum'));
     });
   });
 
@@ -400,6 +504,152 @@ void main() {
       expect(n2.pesan, 'Akun teknisi aktif.');
       expect(n2.waktu, 'Baru saja');
       expect(n2.orderId, isNull);
+    });
+
+    test('parses lokasi_lat, lokasi_lng, AC details, and calculates route distance & ETA', () {
+      final order = OrderModel.fromJson({
+        'id': 55,
+        'kode_order': 'ORD-55',
+        'status': 'menunggu_teknisi',
+        'nama_pelanggan': 'Rina Kartika',
+        'nama_layanan': 'Cuci AC Inverter',
+        'merk_ac': 'Daikin',
+        'tipe_ac': 'Inverter',
+        'kapasitas_pk': '1.5 PK',
+        'jumlah_unit': 2,
+        'lokasi_lat': '-6.900000',
+        'lokasi_lng': '107.630000',
+        'alamat_detail': 'Jl. Dago No. 88, Bandung',
+        'estimasi_biaya': '150000.00',
+      });
+
+      expect(order.id, '#ORD-55');
+      expect(order.latitude, closeTo(-6.900000, 0.00001));
+      expect(order.longitude, closeTo(107.630000, 0.00001));
+      expect(order.merkAc, 'Daikin');
+      expect(order.tipeAc, 'Inverter');
+      expect(order.kapasitasPk, '1.5 PK');
+      expect(order.acType, 'Daikin • Inverter • 1.5 PK');
+      expect(order.unitCount, 2);
+
+      final double? distKm = order.calculateRouteDistanceKm(
+        techLat: -6.917464,
+        techLng: 107.619123,
+      );
+      expect(distKm, isNotNull);
+      expect(distKm!, greaterThan(1.0));
+      expect(distKm, lessThan(10.0));
+      expect(
+        order.formattedDistanceKm(techLat: -6.917464, techLng: 107.619123),
+        contains('km'),
+      );
+      expect(
+        order.formattedEta(techLat: -6.917464, techLng: 107.619123),
+        contains('mnt'),
+      );
+      expect(
+        order.formattedCompactRouteBadge(
+          techLat: -6.917464,
+          techLng: 107.619123,
+        ),
+        matches(RegExp(r'^\d+\.\d km \(±\d+ mnt\)$')),
+      );
+
+      final shortOrder = OrderModel.fromJson({
+        'id': 56,
+        'kode_order': 'ORD-13',
+        'status': 'menunggu_teknisi',
+        'nama_pelanggan': 'Budi',
+        'nama_layanan': 'Cuci AC',
+        'lokasi_lat': '-6.915800',
+        'lokasi_lng': '107.619500',
+        'estimasi_biaya': '75000.00',
+      });
+      expect(
+        shortOrder.formattedDistanceKm(techLat: -6.917464, techLng: 107.619123),
+        '0.2 km',
+      );
+      expect(
+        shortOrder.formattedCompactRouteBadge(
+          techLat: -6.917464,
+          techLng: 107.619123,
+        ),
+        '0.2 km (±3 mnt)',
+      );
+
+      // Tanpa koordinat teknisi, jangan gunakan angka dummy 45.0 km atau -6.9175
+      OrderState().clearTechnicianSession();
+      expect(order.calculateRouteDistanceKm(), isNull);
+      expect(order.formattedDistanceKm(), 'Menunggu GPS');
+      expect(order.formattedEta(), 'Menghitung...');
+      expect(order.formattedCompactRouteBadge(), 'Cek Rute');
+    });
+
+    test('rejectOrderLocally hides incoming order locally without deleting database record', () {
+      final state = OrderState();
+      state.clearTechnicianSession();
+      state.applyDashboardData({
+        'id': 7,
+        'nama': 'Teknisi Uji',
+        'status_ketersediaan': 'online',
+        'pesanan_tersedia': [
+          {
+            'id': 71,
+            'status': 'menunggu_teknisi',
+            'nama_pelanggan': 'Pelanggan 71',
+            'nama_layanan': 'Cuci AC',
+            'estimasi_biaya': 75000,
+          },
+          {
+            'id': 72,
+            'status': 'menunggu_teknisi',
+            'nama_pelanggan': 'Pelanggan 72',
+            'nama_layanan': 'Isi Freon',
+            'estimasi_biaya': 150000,
+          },
+        ],
+        'pesanan_aktif': [],
+        'riwayat_pesanan': [],
+      });
+
+      expect(state.pesananTersedia.length, 2);
+      expect(state.jumlahPesananMasuk, 2);
+
+      // Tolak pesanan pertama secara lokal
+      state.rejectOrderLocally(state.pesananTersedia.first);
+
+      expect(state.pesananTersedia.length, 1);
+      expect(state.pesananTersedia.first.orderId, 72);
+      expect(state.jumlahPesananMasuk, 1);
+
+      // Saat dashboard dimuat ulang dari API, pesanan #71 tetap disembunyikan secara lokal
+      state.applyDashboardData({
+        'id': 7,
+        'nama': 'Teknisi Uji',
+        'status_ketersediaan': 'online',
+        'pesanan_tersedia': [
+          {
+            'id': 71,
+            'status': 'menunggu_teknisi',
+            'nama_pelanggan': 'Pelanggan 71',
+            'nama_layanan': 'Cuci AC',
+            'estimasi_biaya': 75000,
+          },
+          {
+            'id': 72,
+            'status': 'menunggu_teknisi',
+            'nama_pelanggan': 'Pelanggan 72',
+            'nama_layanan': 'Isi Freon',
+            'estimasi_biaya': 150000,
+          },
+        ],
+        'pesanan_aktif': [],
+        'riwayat_pesanan': [],
+      });
+
+      expect(state.pesananTersedia.length, 1);
+      expect(state.pesananTersedia.first.orderId, 72);
+      expect(state.jumlahPesananMasuk, 1);
     });
   });
 }

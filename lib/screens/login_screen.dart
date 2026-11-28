@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../widgets/dashed_container.dart';
 import 'register_step1_screen.dart';
 import 'technician_home_screen.dart';
+import 'verification_waiting_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -70,18 +71,119 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
 
+      final Map<String, dynamic> sessionData = result.data ?? <String, dynamic>{};
+      final String statusVerifikasi =
+          (sessionData['status_verifikasi'] ?? '').toString().trim().toLowerCase();
+      final int techId = (sessionData['id'] is int)
+          ? sessionData['id'] as int
+          : int.tryParse('${sessionData['id'] ?? 0}') ?? 0;
+      final String techName = (sessionData['nama'] ?? 'Teknisi').toString();
+      final String techPhone =
+          (sessionData['no_telepon'] ?? ApiService.normalizePhone(phone)).toString();
+      final String catatanVerifikasi =
+          (sessionData['catatan_verifikasi'] ?? '').toString().trim();
+      final String domisiliKota =
+          (sessionData['domisili_kota'] ?? '').toString().trim();
+      final String kompetensi =
+          (sessionData['kompetensi'] ?? '').toString().trim();
+
+      // 1. Jika status verifikasi masih 'menunggu', simpan kredensial sementara & arahkan ke Waiting Room
+      if (statusVerifikasi == 'menunggu') {
+        OrderState().setPendingVerificationSession(
+          id: techId,
+          name: techName,
+          phone: techPhone,
+          pin: pin,
+          token: (sessionData['token'] ?? '').toString(),
+          statusVerifikasi: 'menunggu',
+          catatanVerifikasi: catatanVerifikasi,
+          domisiliKota: domisiliKota,
+          kompetensi: kompetensi,
+        );
+
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.hourglass_top_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(result.message)),
+              ],
+            ),
+            backgroundColor: const Color(0xFFD97706),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => VerificationWaitingScreen(
+              teknisiId: techId,
+              nama: techName,
+              noTelepon: techPhone,
+              pin: pin,
+              token: (sessionData['token'] ?? '').toString(),
+              domisiliKota: domisiliKota,
+              kompetensi: kompetensi,
+              initialStatus: 'menunggu',
+              initialNote: catatanVerifikasi,
+            ),
+          ),
+        );
+        return;
+      }
+
+      // 2. Jika status verifikasi 'ditolak', arahkan ke VerificationWaitingScreen (mode ditolak)
+      if (statusVerifikasi == 'ditolak') {
+        OrderState().setPendingVerificationSession(
+          id: techId,
+          name: techName,
+          phone: techPhone,
+          pin: pin,
+          statusVerifikasi: 'ditolak',
+          catatanVerifikasi: catatanVerifikasi.isNotEmpty
+              ? catatanVerifikasi
+              : result.message,
+          domisiliKota: domisiliKota,
+          kompetensi: kompetensi,
+        );
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => VerificationWaitingScreen(
+              teknisiId: techId,
+              nama: techName,
+              noTelepon: techPhone,
+              pin: pin,
+              domisiliKota: domisiliKota,
+              kompetensi: kompetensi,
+              initialStatus: 'ditolak',
+              initialNote: catatanVerifikasi.isNotEmpty
+                  ? catatanVerifikasi
+                  : result.message,
+            ),
+          ),
+        );
+        return;
+      }
+
       if (result.success) {
-        final sessionData = result.data ?? {};
         final dynamic rawRating = sessionData['rating_rata'];
         final double ratingRata = rawRating is num
             ? rawRating.toDouble()
             : double.tryParse('${rawRating ?? 0}') ?? 0.0;
+        OrderState().clearPendingVerificationSession();
         OrderState().updateTechnicianSession(
-          id: (sessionData['id'] is int)
-              ? sessionData['id'] as int
-              : int.tryParse('${sessionData['id'] ?? 0}') ?? 0,
-          name: (sessionData['nama'] ?? 'Teknisi').toString(),
-          phone: (sessionData['no_telepon'] ?? '').toString(),
+          id: techId,
+          name: techName,
+          phone: techPhone,
           statusKetersediaan:
               (sessionData['status_ketersediaan'] ?? 'offline').toString(),
           domisiliKota: (sessionData['domisili_kota'] ?? '').toString(),
@@ -182,7 +284,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(24),
                       child: Image.asset(
-                        'assets/images/logo_acpair.png',
+                        'assets/images/acpair_teknisi.png',
                         fit: BoxFit.contain,
                         errorBuilder: (context, error, stackTrace) => const Icon(
                           Icons.ac_unit,

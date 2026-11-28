@@ -42,7 +42,7 @@ class RegisterSuccessScreen extends StatelessWidget {
               ),
               padding: const EdgeInsets.all(4),
               child: Image.asset(
-                'assets/images/logo_acpair.png',
+                'assets/images/acpair_teknisi.png',
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) => const Icon(
                   Icons.ac_unit,

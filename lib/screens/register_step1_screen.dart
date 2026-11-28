@@ -62,7 +62,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
     if (_domisiliController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Silakan masukkan domisili kota Anda'),
+          content: Text('Silakan masukkan alamat domisili lengkap sesuai KTP Anda'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -117,7 +117,9 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Pendaftaran Mitra Baru',
+              _state.data.isResubmission
+                  ? 'Perbaikan & Pengajuan Ulang'
+                  : 'Pendaftaran Mitra Baru',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -166,6 +168,10 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Column(
           children: [
+            if (_state.data.isResubmission) ...[
+              _buildResubmissionNoticeBanner(),
+              const SizedBox(height: 16),
+            ],
             // Banner Hero Card
             _buildProgramBanner(),
 
@@ -233,6 +239,56 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildResubmissionNoticeBanner() {
+    final String note = _state.data.rejectionNote.trim();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFCA5A5), width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.edit_note_rounded,
+                size: 18,
+                color: AppColors.error,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Perbaikan Data & Pengajuan Ulang Verifikasi',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF991B1B),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            note.isNotEmpty
+                ? 'Catatan Admin: "$note"\nPerbarui data di bawah dan unggah ulang foto dokumen pada langkah berikutnya.'
+                : 'Silakan periksa kembali data diri, alamat domisili sesuai KTP, keahlian, serta unggah ulang foto dokumen verifikasi pada langkah berikutnya.',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF7F1D1D),
+              height: 1.4,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -543,9 +599,9 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
 
           const SizedBox(height: 16),
 
-          // Domisili Kota
+          // Alamat Domisili (Sesuai KTP) - Input Manual
           Text(
-            'Domisili Kota',
+            'Alamat Domisili (Sesuai KTP)',
             style: GoogleFonts.plusJakartaSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -561,19 +617,27 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
             ),
             child: TextField(
               controller: _domisiliController,
+              enabled: true,
+              readOnly: false,
+              textCapitalization: TextCapitalization.sentences,
+              minLines: 1,
+              maxLines: 3,
+              onChanged: (value) {
+                _state.updateDomisiliKota(value.trim());
+              },
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 14,
                 fontWeight: FontWeight.w500,
                 color: AppColors.textPrimary,
               ),
               decoration: InputDecoration(
-                hintText: 'Masukkan domisili kota Anda',
+                hintText: 'Masukkan alamat domisili lengkap sesuai KTP',
                 hintStyle: GoogleFonts.plusJakartaSans(
                   color: AppColors.textLight,
-                  fontSize: 14,
+                  fontSize: 13.5,
                 ),
                 prefixIcon: const Icon(
-                  Icons.location_city_outlined,
+                  Icons.home_work_outlined,
                   size: 19,
                   color: AppColors.textSecondary,
                 ),
@@ -583,6 +647,15 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                 ),
                 border: InputBorder.none,
               ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'Tuliskan alamat domisili beserta kota/kabupaten sesuai yang tertera pada KTP Anda.',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w400,
+              color: AppColors.textMuted,
             ),
           ),
 

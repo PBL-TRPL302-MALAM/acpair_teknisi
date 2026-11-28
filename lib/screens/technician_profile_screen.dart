@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
+import 'login_screen.dart';
 import 'technician_home_screen.dart';
 import 'work_activity_screen.dart';
 
@@ -39,6 +40,8 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
             : int.tryParse('${session['id'] ?? 0}') ?? 0,
         name: (session['nama'] ?? 'Teknisi').toString(),
         phone: (session['no_telepon'] ?? '').toString(),
+        statusVerifikasi:
+            (session['status_verifikasi'] ?? 'disetujui').toString(),
         statusKetersediaan:
             (session['status_ketersediaan'] ?? 'offline').toString(),
         domisiliKota: (session['domisili_kota'] ?? '').toString(),
@@ -47,10 +50,10 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
       );
     }
 
-    await _fetchDashboard(showLoading: true);
+    await _fetchProfileData(showLoading: true);
   }
 
-  Future<void> _fetchDashboard({bool showLoading = false}) async {
+  Future<void> _fetchProfileData({bool showLoading = false}) async {
     if (showLoading && mounted) {
       setState(() {
         _isLoading = true;
@@ -60,12 +63,24 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
 
     final int? teknisiId =
         _orderState.technician.id > 0 ? _orderState.technician.id : null;
-    final result = await ApiService.getDashboard(teknisiId: teknisiId);
+    final results = await Future.wait([
+      ApiService.getDashboard(teknisiId: teknisiId),
+      ApiService.getTechnicianRating(teknisiId: teknisiId),
+    ]);
 
     if (!mounted) return;
 
-    if (result.success && result.data != null) {
-      _orderState.applyDashboardData(result.data!);
+    final dashRes = results[0];
+    final ratingRes = results[1];
+
+    if (dashRes.success && dashRes.data != null) {
+      _orderState.applyDashboardData(dashRes.data!);
+    }
+    if (ratingRes.success && ratingRes.data != null) {
+      _orderState.applyHistoryAndRatingData(ratingData: ratingRes.data);
+    }
+
+    if (dashRes.success || ratingRes.success) {
       setState(() {
         _isLoading = false;
         _errorMessage = null;
@@ -73,7 +88,7 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
     } else {
       setState(() {
         _isLoading = false;
-        _errorMessage = result.message;
+        _errorMessage = dashRes.message;
       });
     }
   }
@@ -134,8 +149,8 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
               await ApiService.clearSession();
               OrderState().clearTechnicianSession();
               if (!context.mounted) return;
-              Navigator.of(context).pushNamedAndRemoveUntil(
-                '/login',
+              Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
                 (route) => false,
               );
             },
@@ -197,7 +212,7 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
           ),
           body: RefreshIndicator(
             color: AppColors.primary,
-            onRefresh: () => _fetchDashboard(showLoading: false),
+            onRefresh: () => _fetchProfileData(showLoading: false),
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
@@ -228,6 +243,11 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
 
                   // Card 2: Informasi Pribadi & Akun (Data Asli API)
                   _buildPersonalInformationCard(),
+
+                  const SizedBox(height: 16),
+
+                  // Card 3: Pengaturan & Bantuan Mitra
+                  _buildAccountMenuCard(),
 
                   const SizedBox(height: 20),
 
@@ -296,7 +316,7 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
             ),
           ),
           TextButton(
-            onPressed: () => _fetchDashboard(showLoading: true),
+            onPressed: () => _fetchProfileData(showLoading: true),
             child: const Text('Muat Ulang'),
           ),
         ],
@@ -642,6 +662,14 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
           const SizedBox(height: 12),
           _buildInfoRow(
+            icon: Icons.verified_user_outlined,
+            label: 'Status Verifikasi Akun',
+            value: tech.verificationStatusLabel,
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+          const SizedBox(height: 12),
+          _buildInfoRow(
             icon: Icons.phone_outlined,
             label: 'Nomor Telepon / WhatsApp',
             value: tech.phone.isNotEmpty ? tech.phone : '-',
@@ -650,8 +678,8 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
           const SizedBox(height: 12),
           _buildInfoRow(
-            icon: Icons.location_city_outlined,
-            label: 'Domisili Kota',
+            icon: Icons.home_work_outlined,
+            label: 'Alamat Domisili (Sesuai KTP)',
             value: tech.domisiliKota.isNotEmpty ? tech.domisiliKota : '-',
           ),
           const SizedBox(height: 12),
@@ -659,10 +687,151 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
           const SizedBox(height: 12),
           _buildInfoRow(
             icon: Icons.star_outline_rounded,
-            label: 'Rating Rata-rata',
-            value: '${tech.formattedRating} / 5.0',
+            label: 'Rating & Ulasan Pelanggan',
+            value: tech.reviewsCount > 0
+                ? '${tech.formattedRating} / 5.0 (${tech.reviewsCount} ulasan)'
+                : '${tech.formattedRating} / 5.0',
           ),
         ],
+      ),
+    );
+  }
+
+  void _showFeatureInfoSnackBar(String message) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(
+              Icons.info_outline_rounded,
+              color: Colors.white,
+              size: 18,
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: AppColors.primary,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Widget _buildAccountMenuCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.settings_outlined,
+                size: 20,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Pengaturan & Bantuan Mitra',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _buildMenuActionRow(
+            icon: Icons.edit_note_rounded,
+            title: 'Perbarui Data & Dokumen Profil',
+            subtitle: 'Hubungi Admin AcPair untuk perubahan data e-KTP/kompetensi',
+            onTap: () => _showFeatureInfoSnackBar(
+              'Untuk perubahan data profil atau dokumen e-KTP yang sudah terverifikasi, silakan hubungi Admin Operasional AcPair.',
+            ),
+          ),
+          const Divider(height: 16, color: Color(0xFFF1F5F9)),
+          _buildMenuActionRow(
+            icon: Icons.lock_reset_rounded,
+            title: 'Ubah PIN Keamanan',
+            subtitle: 'Bantuan pengaturan ulang 6 digit PIN login',
+            onTap: () => _showFeatureInfoSnackBar(
+              'Fitur ubah PIN mandiri sedang disiapkan. Hubungi Admin AcPair jika Anda memerlukan reset PIN.',
+            ),
+          ),
+          const Divider(height: 16, color: Color(0xFFF1F5F9)),
+          _buildMenuActionRow(
+            icon: Icons.support_agent_rounded,
+            title: 'Pusat Bantuan & Dispatcher AcPair',
+            subtitle: 'Bantuan kendala pesanan atau verifikasi akun',
+            onTap: () => _showFeatureInfoSnackBar(
+              'Pusat Bantuan Mitra AcPair siap melayani melalui WhatsApp Koordinator Operasional.',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMenuActionRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F9FF),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: AppColors.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppColors.textMuted,
+            ),
+          ],
+        ),
       ),
     );
   }
