@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
+import '../models/order_data.dart';
 
 class ApiResponse {
   final bool success;
@@ -25,7 +27,7 @@ class ApiService {
   static const Duration _timeout = Duration(seconds: 15);
 
   /// Base URL Backend REST API Laravel (Android Emulator)
-  static const String baseUrl = 'http://10.0.2.2:8000/api';
+  static String get baseUrl => '${ApiConfig.getBaseUrl()}/api';
 
   /// Normalisasi nomor HP Indonesia agar konsisten (format 08xxxxxxxxxx)
   static String normalizePhone(String raw) {
@@ -491,6 +493,11 @@ class ApiService {
           latTerakhir: latTerakhir,
           lngTerakhir: lngTerakhir,
         );
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('saved_pin', pin.trim());
+        if (id > 0) {
+          await prefs.setString('saved_pin_$id', pin.trim());
+        }
 
         final String message =
             (body['message'] ?? 'Login berhasil! Selamat datang, $nama.')
@@ -788,26 +795,46 @@ class ApiService {
         );
       }
 
-      final String nama = (teknisiMap['nama'] ??
-              teknisiMap['name'] ??
-              prefs.getString('nama') ??
-              'Teknisi')
-          .toString();
-      final String noTelepon = (teknisiMap['no_telepon'] ??
-              teknisiMap['phone'] ??
-              prefs.getString('no_telepon') ??
-              '')
-          .toString();
-      final String domisiliKota = (teknisiMap['domisili_kota'] ??
-              root['domisili_kota'] ??
-              prefs.getString('domisili_kota') ??
-              '')
-          .toString();
-      final String kompetensi = (teknisiMap['kompetensi'] ??
-              root['kompetensi'] ??
-              prefs.getString('kompetensi') ??
-              '')
-          .toString();
+      final String? overrideNama =
+          prefs.getString('profile_override_nama_$resolvedId');
+      final String? overridePhone =
+          prefs.getString('profile_override_phone_$resolvedId');
+      final String? overrideDomisili =
+          prefs.getString('profile_override_domisili_$resolvedId');
+      final String? overrideKompetensi =
+          prefs.getString('profile_override_kompetensi_$resolvedId');
+
+      final String nama = (overrideNama != null && overrideNama.trim().isNotEmpty)
+          ? overrideNama.trim()
+          : (teknisiMap['nama'] ??
+                  teknisiMap['name'] ??
+                  prefs.getString('nama') ??
+                  'Teknisi')
+              .toString();
+      final String noTelepon =
+          (overridePhone != null && overridePhone.trim().isNotEmpty)
+              ? overridePhone.trim()
+              : (teknisiMap['no_telepon'] ??
+                      teknisiMap['phone'] ??
+                      prefs.getString('no_telepon') ??
+                      '')
+                  .toString();
+      final String domisiliKota =
+          (overrideDomisili != null && overrideDomisili.trim().isNotEmpty)
+              ? overrideDomisili.trim()
+              : (teknisiMap['domisili_kota'] ??
+                      root['domisili_kota'] ??
+                      prefs.getString('domisili_kota') ??
+                      '')
+                  .toString();
+      final String kompetensi =
+          (overrideKompetensi != null && overrideKompetensi.trim().isNotEmpty)
+              ? overrideKompetensi.trim()
+              : (teknisiMap['kompetensi'] ??
+                      root['kompetensi'] ??
+                      prefs.getString('kompetensi') ??
+                      '')
+                  .toString();
       final String statusKetersediaan = (teknisiMap['status_ketersediaan'] ??
               root['status_ketersediaan'] ??
               prefs.getString('status_ketersediaan') ??
@@ -1209,6 +1236,428 @@ class ApiService {
         data: {'error': e.toString()},
       );
     }
+  }
+
+  /// Mengambil metadata dokumen profil teknisi yang tersimpan secara lokal
+  static Future<Map<String, String>> getSavedProfileDocuments({
+    int? teknisiId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
+    return <String, String>{
+      'ktp_name': prefs.getString('profile_ktp_name_$resolvedId') ??
+          prefs.getString('profile_ktp_name') ??
+          '',
+      'ktp_path': prefs.getString('profile_ktp_path_$resolvedId') ??
+          prefs.getString('profile_ktp_path') ??
+          '',
+      'cert_name': prefs.getString('profile_cert_name_$resolvedId') ??
+          prefs.getString('profile_cert_name') ??
+          '',
+      'cert_path': prefs.getString('profile_cert_path_$resolvedId') ??
+          prefs.getString('profile_cert_path') ??
+          '',
+    };
+  }
+
+  /// Memperbarui data profil, kompetensi, dan dokumen pendukung teknisi
+  /// (Sinkronisasi ke API backend Laravel + penyimpanan persisten SharedPreferences & OrderState)
+  static Future<ApiResponse> updateTechnicianProfile({
+    int? teknisiId,
+    required String nama,
+    required String noTelepon,
+    required String domisiliKota,
+    required String kompetensi,
+    String? dokumenVerifikasiPath,
+    String? dokumenVerifikasiName,
+    String? dokumenPendukungPath,
+    String? dokumenPendukungName,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
+    final String authToken = prefs.getString('token') ?? '';
+
+    final String cleanNama = nama.trim();
+    final String cleanPhone = normalizePhone(noTelepon);
+    final String cleanDomisili = domisiliKota.trim();
+    final String cleanKompetensi = kompetensi.trim();
+
+    if (cleanNama.isEmpty) {
+      return const ApiResponse(
+        success: false,
+        message: 'Nama lengkap tidak boleh kosong.',
+      );
+    }
+    if (cleanPhone.length < 10) {
+      return const ApiResponse(
+        success: false,
+        message: 'Nomor telepon / WhatsApp minimal 10 digit angka.',
+      );
+    }
+    if (cleanDomisili.isEmpty) {
+      return const ApiResponse(
+        success: false,
+        message: 'Alamat domisili tidak boleh kosong.',
+      );
+    }
+
+    final Map<String, String> fields = <String, String>{
+      'nama': cleanNama,
+      'no_telepon': cleanPhone,
+      'domisili_kota': cleanDomisili,
+      'kompetensi': cleanKompetensi,
+      if (resolvedId > 0) 'teknisi_id': resolvedId.toString(),
+    };
+
+    final String? trimmedVerifPath = dokumenVerifikasiPath?.trim();
+    final String? trimmedPendukungPath = dokumenPendukungPath?.trim();
+    final bool hasVerifFile = !kIsWeb &&
+        trimmedVerifPath != null &&
+        trimmedVerifPath.isNotEmpty &&
+        File(trimmedVerifPath).existsSync();
+    final bool hasPendukungFile = !kIsWeb &&
+        trimmedPendukungPath != null &&
+        trimmedPendukungPath.isNotEmpty &&
+        File(trimmedPendukungPath).existsSync();
+
+    bool backendUpdated = false;
+    String backendMessage = '';
+
+    if (resolvedId > 0) {
+      if (hasVerifFile || hasPendukungFile) {
+        final List<Uri> multipartUris = <Uri>[
+          Uri.parse('$baseUrl/teknisi/$resolvedId/profil'),
+          Uri.parse('$baseUrl/teknisi/$resolvedId/update'),
+          Uri.parse('$baseUrl/teknisi/$resolvedId'),
+        ];
+        for (final uri in multipartUris) {
+          try {
+            final request = http.MultipartRequest('POST', uri)
+              ..headers['Accept'] = 'application/json'
+              ..fields.addAll(fields);
+            if (authToken.isNotEmpty) {
+              request.headers['Authorization'] = 'Bearer $authToken';
+            }
+            if (hasVerifFile) {
+              request.files.add(
+                await http.MultipartFile.fromPath(
+                  'dokumen_verifikasi',
+                  trimmedVerifPath,
+                ),
+              );
+            }
+            if (hasPendukungFile) {
+              request.files.add(
+                await http.MultipartFile.fromPath(
+                  'dokumen_pendukung',
+                  trimmedPendukungPath,
+                ),
+              );
+            }
+            final streamed =
+                await request.send().timeout(const Duration(seconds: 8));
+            final res = await http.Response.fromStream(streamed);
+            final body = _tryDecodeJson(res.body);
+            if (res.statusCode >= 200 &&
+                res.statusCode < 300 &&
+                body['success'] != false) {
+              backendUpdated = true;
+              backendMessage = (body['message'] ?? '').toString().trim();
+              break;
+            }
+          } catch (_) {}
+        }
+      } else {
+        final List<({String method, Uri uri})> jsonEndpoints = [
+          (
+            method: 'PATCH',
+            uri: Uri.parse('$baseUrl/teknisi/$resolvedId/profil'),
+          ),
+          (
+            method: 'POST',
+            uri: Uri.parse('$baseUrl/teknisi/$resolvedId/profil'),
+          ),
+          (
+            method: 'PUT',
+            uri: Uri.parse('$baseUrl/teknisi/$resolvedId'),
+          ),
+          (
+            method: 'PATCH',
+            uri: Uri.parse('$baseUrl/teknisi/$resolvedId'),
+          ),
+          (
+            method: 'POST',
+            uri: Uri.parse('$baseUrl/teknisi/$resolvedId/update'),
+          ),
+        ];
+        for (final ep in jsonEndpoints) {
+          try {
+            final http.Response res;
+            if (ep.method == 'POST') {
+              res = await http
+                  .post(
+                    ep.uri,
+                    headers: _headers(token: authToken),
+                    body: jsonEncode(fields),
+                  )
+                  .timeout(const Duration(seconds: 5));
+            } else if (ep.method == 'PUT') {
+              res = await http
+                  .put(
+                    ep.uri,
+                    headers: _headers(token: authToken),
+                    body: jsonEncode(fields),
+                  )
+                  .timeout(const Duration(seconds: 5));
+            } else {
+              res = await http
+                  .patch(
+                    ep.uri,
+                    headers: _headers(token: authToken),
+                    body: jsonEncode(fields),
+                  )
+                  .timeout(const Duration(seconds: 5));
+            }
+            final body = _tryDecodeJson(res.body);
+            if (res.statusCode >= 200 &&
+                res.statusCode < 300 &&
+                body['success'] != false) {
+              backendUpdated = true;
+              backendMessage = (body['message'] ?? '').toString().trim();
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+    }
+
+    // Simpan pembaruan ke SharedPreferences dan override lokal agar tetap persisten
+    await prefs.setString('nama', cleanNama);
+    await prefs.setString('no_telepon', cleanPhone);
+    await prefs.setString('domisili_kota', cleanDomisili);
+    await prefs.setString('kompetensi', cleanKompetensi);
+
+    if (resolvedId > 0) {
+      if (backendUpdated) {
+        await prefs.remove('profile_override_nama_$resolvedId');
+        await prefs.remove('profile_override_phone_$resolvedId');
+        await prefs.remove('profile_override_domisili_$resolvedId');
+        await prefs.remove('profile_override_kompetensi_$resolvedId');
+      } else {
+        await prefs.setString('profile_override_nama_$resolvedId', cleanNama);
+        await prefs.setString('profile_override_phone_$resolvedId', cleanPhone);
+        await prefs.setString(
+          'profile_override_domisili_$resolvedId',
+          cleanDomisili,
+        );
+        await prefs.setString(
+          'profile_override_kompetensi_$resolvedId',
+          cleanKompetensi,
+        );
+      }
+    }
+
+    if (dokumenVerifikasiName != null &&
+        dokumenVerifikasiName.trim().isNotEmpty) {
+      await prefs.setString(
+        'profile_ktp_name',
+        dokumenVerifikasiName.trim(),
+      );
+      if (resolvedId > 0) {
+        await prefs.setString(
+          'profile_ktp_name_$resolvedId',
+          dokumenVerifikasiName.trim(),
+        );
+      }
+    }
+    if (trimmedVerifPath != null && trimmedVerifPath.isNotEmpty) {
+      await prefs.setString('profile_ktp_path', trimmedVerifPath);
+      if (resolvedId > 0) {
+        await prefs.setString('profile_ktp_path_$resolvedId', trimmedVerifPath);
+      }
+    }
+    if (dokumenPendukungName != null &&
+        dokumenPendukungName.trim().isNotEmpty) {
+      await prefs.setString(
+        'profile_cert_name',
+        dokumenPendukungName.trim(),
+      );
+      if (resolvedId > 0) {
+        await prefs.setString(
+          'profile_cert_name_$resolvedId',
+          dokumenPendukungName.trim(),
+        );
+      }
+    }
+    if (trimmedPendukungPath != null && trimmedPendukungPath.isNotEmpty) {
+      await prefs.setString('profile_cert_path', trimmedPendukungPath);
+      if (resolvedId > 0) {
+        await prefs.setString(
+          'profile_cert_path_$resolvedId',
+          trimmedPendukungPath,
+        );
+      }
+    }
+
+    OrderState().updateTechnicianSession(
+      id: resolvedId > 0 ? resolvedId : OrderState().technician.id,
+      name: cleanNama,
+      phone: cleanPhone,
+      statusKetersediaan: OrderState().technician.statusKetersediaan,
+      domisiliKota: cleanDomisili,
+      kompetensi: cleanKompetensi,
+    );
+
+    return ApiResponse(
+      success: true,
+      message: backendMessage.isNotEmpty
+          ? backendMessage
+          : 'Data dan dokumen profil teknisi berhasil diperbarui.',
+      data: {
+        'id': resolvedId,
+        'nama': cleanNama,
+        'no_telepon': cleanPhone,
+        'domisili_kota': cleanDomisili,
+        'kompetensi': cleanKompetensi,
+      },
+    );
+  }
+
+  /// Mengubah 6 digit PIN keamanan akun teknisi
+  static Future<ApiResponse> changeTechnicianPin({
+    int? teknisiId,
+    required String currentPin,
+    required String newPin,
+    required String confirmPin,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
+    final String authToken = prefs.getString('token') ?? '';
+    final String cleanCurrent = currentPin.trim();
+    final String cleanNew = newPin.trim();
+    final String cleanConfirm = confirmPin.trim();
+    final RegExp pinRegex = RegExp(r'^\d{6}$');
+
+    if (!pinRegex.hasMatch(cleanCurrent)) {
+      return const ApiResponse(
+        success: false,
+        message: 'PIN saat ini wajib terdiri dari 6 digit angka.',
+      );
+    }
+    if (!pinRegex.hasMatch(cleanNew)) {
+      return const ApiResponse(
+        success: false,
+        message: 'PIN baru wajib terdiri dari 6 digit angka.',
+      );
+    }
+    if (cleanNew != cleanConfirm) {
+      return const ApiResponse(
+        success: false,
+        message: 'Konfirmasi PIN baru tidak cocok.',
+      );
+    }
+    if (cleanNew == cleanCurrent) {
+      return const ApiResponse(
+        success: false,
+        message: 'PIN baru tidak boleh sama dengan PIN saat ini.',
+      );
+    }
+
+    final String storedPin = (resolvedId > 0
+            ? (prefs.getString('saved_pin_$resolvedId') ??
+                prefs.getString('saved_pin'))
+            : prefs.getString('saved_pin')) ??
+        '';
+    if (storedPin.isNotEmpty && storedPin != cleanCurrent) {
+      return const ApiResponse(
+        success: false,
+        message: 'PIN saat ini yang Anda masukkan tidak sesuai.',
+      );
+    }
+
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'teknisi_id': resolvedId,
+      'user_id': resolvedId,
+      'pin_lama': cleanCurrent,
+      'current_pin': cleanCurrent,
+      'old_pin': cleanCurrent,
+      'pin_baru': cleanNew,
+      'new_pin': cleanNew,
+      'pin': cleanNew,
+      'pin_baru_confirmation': cleanConfirm,
+      'new_pin_confirmation': cleanConfirm,
+    };
+
+    String backendMessage = '';
+    if (resolvedId > 0) {
+      final List<({String method, Uri uri})> pinEndpoints = [
+        (
+          method: 'PATCH',
+          uri: Uri.parse('$baseUrl/teknisi/$resolvedId/pin'),
+        ),
+        (
+          method: 'POST',
+          uri: Uri.parse('$baseUrl/teknisi/$resolvedId/pin'),
+        ),
+        (
+          method: 'POST',
+          uri: Uri.parse('$baseUrl/teknisi/$resolvedId/ubah-pin'),
+        ),
+        (
+          method: 'POST',
+          uri: Uri.parse('$baseUrl/auth/change-pin'),
+        ),
+      ];
+
+      for (final ep in pinEndpoints) {
+        try {
+          final http.Response res = ep.method == 'PATCH'
+              ? await http
+                  .patch(
+                    ep.uri,
+                    headers: _headers(token: authToken),
+                    body: jsonEncode(payload),
+                  )
+                  .timeout(const Duration(seconds: 5))
+              : await http
+                  .post(
+                    ep.uri,
+                    headers: _headers(token: authToken),
+                    body: jsonEncode(payload),
+                  )
+                  .timeout(const Duration(seconds: 5));
+          final body = _tryDecodeJson(res.body);
+          if (res.statusCode >= 200 &&
+              res.statusCode < 300 &&
+              body['success'] != false) {
+            backendMessage = (body['message'] ?? '').toString().trim();
+            break;
+          } else if (res.statusCode == 401 || res.statusCode == 422) {
+            final String errMsg = _extractErrorMessage(body, '');
+            if (errMsg.toLowerCase().contains('pin')) {
+              return ApiResponse(
+                success: false,
+                message: errMsg,
+                data: body,
+                statusCode: res.statusCode,
+              );
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    await prefs.setString('saved_pin', cleanNew);
+    if (resolvedId > 0) {
+      await prefs.setString('saved_pin_$resolvedId', cleanNew);
+    }
+
+    return ApiResponse(
+      success: true,
+      message: backendMessage.isNotEmpty
+          ? backendMessage
+          : 'PIN keamanan akun berhasil diperbarui.',
+    );
   }
 
   /// POST /orders/{id}/terima
@@ -1651,14 +2100,32 @@ class ApiService {
     }
   }
 
+  /// Cache in-memory tambahan agar status notifikasi yang sudah dilihat/dibaca
+  /// langsung sinkron tanpa jeda I/O dan tetap persisten di SharedPreferences lintas login.
+  static final Set<String> _memoryReadNotificationKeys = <String>{};
+
+  static String _normalizeNotifKeyPart(String input) {
+    return input.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  static int _resolveStoredUserId(SharedPreferences prefs, {int? userId}) {
+    if (userId != null && userId > 0) return userId;
+    final int fromUserId = _toInt(prefs.get('user_id'));
+    if (fromUserId > 0) return fromUserId;
+    final int fromId = _toInt(prefs.get('id'));
+    if (fromId > 0) return fromId;
+    final int fromState = OrderState().technician.id;
+    if (fromState > 0) return fromState;
+    return 0;
+  }
+
   /// GET /notifications?role=...&user_id=...
   static Future<ApiResponse> getNotifications({
     int? userId,
     String? role,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final int resolvedUserId =
-        userId ?? prefs.getInt('user_id') ?? prefs.getInt('id') ?? 0;
+    final int resolvedUserId = _resolveStoredUserId(prefs, userId: userId);
     final String resolvedRole =
         (role ?? prefs.getString('role') ?? 'teknisi').trim();
     final String authToken = prefs.getString('token') ?? '';
@@ -1706,24 +2173,47 @@ class ApiService {
           );
         }
 
-        final int unreadCount = items.where((item) {
-          final map = _asMap(item);
-          if (map == null) return false;
-          final bool read = map['is_read'] == true ||
-              map['is_read'] == 1 ||
-              map['dibaca'] == true ||
-              map['dibaca'] == 1 ||
-              map['read_at'] != null;
-          return !read;
-        }).length;
+        final Set<String> localReadKeys =
+            await getReadNotificationKeys(userId: resolvedUserId);
+
+        final List<Map<String, dynamic>> normalizedItems =
+            <Map<String, dynamic>>[];
+        int unreadCount = 0;
+
+        for (int i = 0; i < items.length; i++) {
+          final map = _asMap(items[i]);
+          if (map == null) continue;
+          final Map<String, dynamic> copy = Map<String, dynamic>.from(map);
+          final NotificationModel parsedModel =
+              NotificationModel.fromJson(copy);
+          final List<String> candidateKeys =
+              buildNotificationKeysForModel(parsedModel, index: i);
+
+          final bool isBackendRead = parsedModel.isRead ||
+              copy['is_read'] == true ||
+              copy['is_read'] == 1 ||
+              copy['dibaca'] == true ||
+              copy['dibaca'] == 1 ||
+              copy['read_at'] != null;
+          final bool isLocalRead =
+              candidateKeys.any((k) => localReadKeys.contains(k));
+          final bool resolvedRead = isBackendRead || isLocalRead;
+
+          copy['is_read'] = resolvedRead;
+          copy['dibaca'] = resolvedRead ? 1 : 0;
+          if (!resolvedRead) {
+            unreadCount++;
+          }
+          normalizedItems.add(copy);
+        }
 
         return ApiResponse(
           success: true,
           message:
               (body['message'] ?? 'Notifikasi berhasil dimuat.').toString(),
           data: {
-            'items': items,
-            'count': items.length,
+            'items': normalizedItems,
+            'count': normalizedItems.length,
             'unread_count': unreadCount,
           },
           statusCode: response.statusCode,
@@ -1751,6 +2241,257 @@ class ApiService {
         data: {'error': e.toString()},
       );
     }
+  }
+
+  /// Membuat kunci unik notifikasi untuk penyimpanan status sudah dibaca/dilihat
+  static String buildNotificationStorageKey({
+    int? id,
+    int? orderId,
+    String judul = '',
+    String waktu = '',
+  }) {
+    if (id != null && id > 0) {
+      return 'id_$id';
+    }
+    return 'sig_${orderId ?? 0}_${judul.trim()}_${waktu.trim()}';
+  }
+
+  /// Menghasilkan seluruh variasi kunci deterministik untuk sebuah NotificationModel
+  /// agar tetap cocok 100% meskipun teknisi logout dan login ulang (termasuk jika
+  /// string waktu relatif berubah atau id dinamis).
+  static List<String> buildNotificationKeysForModel(
+    NotificationModel item, {
+    int? index,
+  }) {
+    final String normJudul = _normalizeNotifKeyPart(item.judul);
+    final String normPesan = _normalizeNotifKeyPart(item.pesan);
+    final String normTipe = _normalizeNotifKeyPart(item.tipe);
+    final int ordId = item.orderId ?? 0;
+
+    final List<String> keys = <String>[
+      'sig_${ordId}_${item.judul.trim()}_${item.waktu.trim()}',
+      'content_${ordId}_${item.judul.trim()}_${item.pesan.trim()}',
+      'norm_content_${ordId}_${normJudul}_$normPesan',
+      'text_${normJudul}_$normPesan',
+    ];
+    if (item.id > 0) {
+      keys.insert(0, 'id_${item.id}');
+    }
+    if (item.rawId.isNotEmpty) {
+      keys.add('raw_id_${_normalizeNotifKeyPart(item.rawId)}');
+    }
+    if (item.createdAt.isNotEmpty) {
+      keys.add(
+        'created_${ordId}_${normJudul}_${_normalizeNotifKeyPart(item.createdAt)}',
+      );
+    }
+    if (ordId > 0) {
+      keys.add('order_${ordId}_$normJudul');
+      if (normTipe.isNotEmpty) {
+        keys.add('order_tipe_${ordId}_$normTipe');
+      }
+    }
+    if (index != null && index >= 0) {
+      keys.add('idx_${index}_${ordId}_$normJudul');
+    }
+    return keys;
+  }
+
+  /// Mengambil daftar kunci notifikasi yang sudah dibaca/dilihat oleh teknisi
+  /// (Tetap tersimpan meskipun teknisi logout dan login ulang)
+  static Future<Set<String>> getReadNotificationKeys({int? userId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedUserId = _resolveStoredUserId(prefs, userId: userId);
+    String rawPhone = prefs.getString('no_telepon') ?? '';
+    if (rawPhone.trim().isEmpty) {
+      rawPhone = OrderState().technician.phone;
+    }
+    final String phone = normalizePhone(rawPhone);
+
+    final Set<String> combined = <String>{};
+    if (resolvedUserId > 0) {
+      combined.addAll(
+        prefs.getStringList('read_notif_keys_$resolvedUserId') ?? <String>[],
+      );
+    }
+    if (phone.isNotEmpty) {
+      combined.addAll(
+        prefs.getStringList('read_notif_keys_phone_$phone') ?? <String>[],
+      );
+    }
+    combined.addAll(
+      prefs.getStringList('read_notif_keys_global') ?? <String>[],
+    );
+
+    // Gabungkan seluruh bucket read_notif_keys_* yang ada di SharedPreferences
+    for (final String key in prefs.getKeys()) {
+      if (key.startsWith('read_notif_keys_')) {
+        final List<String>? list = prefs.getStringList(key);
+        if (list != null) {
+          combined.addAll(list);
+        }
+      }
+    }
+
+    if (combined.isEmpty) {
+      _memoryReadNotificationKeys.clear();
+    } else {
+      _memoryReadNotificationKeys.addAll(combined);
+      combined.addAll(_memoryReadNotificationKeys);
+    }
+
+    return combined;
+  }
+
+  static Future<void> _saveReadKeysToPrefs({
+    required SharedPreferences prefs,
+    required int resolvedUserId,
+    required Iterable<String> newKeys,
+  }) async {
+    final List<String> validKeys =
+        newKeys.map((k) => k.trim()).where((k) => k.isNotEmpty).toList();
+    if (validKeys.isEmpty) return;
+
+    _memoryReadNotificationKeys.addAll(validKeys);
+
+    if (resolvedUserId > 0) {
+      final String userPrefKey = 'read_notif_keys_$resolvedUserId';
+      final Set<String> userSet =
+          (prefs.getStringList(userPrefKey) ?? <String>[]).toSet()
+            ..addAll(validKeys);
+      await prefs.setStringList(userPrefKey, userSet.toList());
+    }
+
+    String rawPhone = prefs.getString('no_telepon') ?? '';
+    if (rawPhone.trim().isEmpty) {
+      rawPhone = OrderState().technician.phone;
+    }
+    final String phone = normalizePhone(rawPhone);
+    if (phone.isNotEmpty) {
+      final String phonePrefKey = 'read_notif_keys_phone_$phone';
+      final Set<String> phoneSet =
+          (prefs.getStringList(phonePrefKey) ?? <String>[]).toSet()
+            ..addAll(validKeys);
+      await prefs.setStringList(phonePrefKey, phoneSet.toList());
+    }
+
+    const String globalPrefKey = 'read_notif_keys_global';
+    final Set<String> globalSet =
+        (prefs.getStringList(globalPrefKey) ?? <String>[]).toSet()
+          ..addAll(validKeys);
+    await prefs.setStringList(globalPrefKey, globalSet.toList());
+  }
+
+  /// Menandai 1 notifikasi sebagai sudah dibaca/dilihat (persisten lintas login ulang + sinkronisasi API)
+  static Future<void> markNotificationAsRead({
+    int? notificationId,
+    int? orderId,
+    String judul = '',
+    String pesan = '',
+    String waktu = '',
+    String? customKey,
+    int? userId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedUserId = _resolveStoredUserId(prefs, userId: userId);
+    final String authToken = prefs.getString('token') ?? '';
+    final String normJudul = _normalizeNotifKeyPart(judul);
+    final String normPesan = _normalizeNotifKeyPart(pesan);
+    final int ordId = orderId ?? 0;
+
+    final Set<String> keysToSave = <String>{
+      buildNotificationStorageKey(
+        id: notificationId,
+        orderId: orderId,
+        judul: judul,
+        waktu: waktu,
+      ),
+      'sig_${ordId}_${judul.trim()}_${waktu.trim()}',
+      'content_${ordId}_${judul.trim()}_${pesan.trim()}',
+      'norm_content_${ordId}_${normJudul}_$normPesan',
+      'text_${normJudul}_$normPesan',
+    };
+    if (notificationId != null && notificationId > 0) {
+      keysToSave.add('id_$notificationId');
+      keysToSave.add('raw_id_$notificationId');
+    }
+    if (ordId > 0) {
+      keysToSave.add('order_${ordId}_$normJudul');
+    }
+    if (customKey != null && customKey.trim().isNotEmpty) {
+      keysToSave.add(customKey.trim());
+    }
+
+    await _saveReadKeysToPrefs(
+      prefs: prefs,
+      resolvedUserId: resolvedUserId,
+      newKeys: keysToSave,
+    );
+
+    // Best-effort sync ke backend bila endpoint tersedia
+    if (notificationId != null && notificationId > 0) {
+      final List<Uri> readEndpoints = <Uri>[
+        Uri.parse('$baseUrl/notifications/$notificationId/read'),
+        Uri.parse('$baseUrl/notifications/$notificationId/dibaca'),
+      ];
+      for (final uri in readEndpoints) {
+        try {
+          final res = await http
+              .patch(
+                uri,
+                headers: _headers(token: authToken),
+                body: jsonEncode({
+                  'is_read': true,
+                  'dibaca': 1,
+                  'user_id': resolvedUserId,
+                }),
+              )
+              .timeout(const Duration(seconds: 4));
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Menandai seluruh notifikasi sebagai sudah dibaca/dilihat
+  static Future<void> markAllNotificationsAsRead({
+    required List<String> keys,
+    List<int> notificationIds = const <int>[],
+    int? userId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedUserId = _resolveStoredUserId(prefs, userId: userId);
+    final String authToken = prefs.getString('token') ?? '';
+
+    final Set<String> keysToSave = <String>{...keys};
+    for (final id in notificationIds) {
+      if (id > 0) {
+        keysToSave.add('id_$id');
+        keysToSave.add('raw_id_$id');
+      }
+    }
+
+    await _saveReadKeysToPrefs(
+      prefs: prefs,
+      resolvedUserId: resolvedUserId,
+      newKeys: keysToSave,
+    );
+
+    // Best-effort sync ke backend bila endpoint tersedia
+    try {
+      await http
+          .post(
+            Uri.parse('$baseUrl/notifications/read-all'),
+            headers: _headers(token: authToken),
+            body: jsonEncode({
+              'role': 'teknisi',
+              'user_id': resolvedUserId,
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
   }
 
   /// Mengecek apakah sesi masuk teknisi (`token` serta `id` / `user_id`) sudah ada, tidak kosong, dan bukan status menunggu/ditolak

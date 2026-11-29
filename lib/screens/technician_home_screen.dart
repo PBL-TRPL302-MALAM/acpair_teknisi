@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
@@ -21,9 +22,11 @@ class TechnicianHomeScreen extends StatefulWidget {
 
 class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   final OrderState _orderState = OrderState();
+  final ScrollController _scrollController = ScrollController();
   Timer? _gpsPollingTimer;
   bool _isLoadingDashboard = true;
   bool _isUpdatingStatus = false;
+  bool _isScrolled = false;
   int _notificationCount = 0;
   String? _dashboardError;
   final Set<int> _processingOrderIds = <int>{};
@@ -31,12 +34,25 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_handleScroll);
     _initAndLoadDashboard();
     _startPeriodicGpsSync();
   }
 
+  void _handleScroll() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final bool scrolledNow = _scrollController.offset > 6;
+    if (scrolledNow != _isScrolled) {
+      setState(() {
+        _isScrolled = scrolledNow;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _scrollController.removeListener(_handleScroll);
+    _scrollController.dispose();
     _gpsPollingTimer?.cancel();
     super.dispose();
   }
@@ -70,11 +86,16 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   }
 
   Future<void> _fetchNotificationCount() async {
-    final result = await ApiService.getNotifications();
+    final int techId = _orderState.technician.id;
+    final result = await ApiService.getNotifications(
+      userId: techId > 0 ? techId : null,
+    );
     if (!mounted || !result.success || result.data == null) return;
-    final int count = (result.data!['count'] is int)
-        ? result.data!['count'] as int
-        : int.tryParse('${result.data!['count'] ?? 0}') ?? 0;
+    final dynamic rawUnread =
+        result.data!['unread_count'] ?? result.data!['count'];
+    final int count = (rawUnread is int)
+        ? rawUnread
+        : int.tryParse('${rawUnread ?? 0}') ?? 0;
     setState(() {
       _notificationCount = count;
     });
@@ -288,62 +309,87 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
         final List<OrderModel> availableOrders = _orderState.pesananTersedia;
 
         return Scaffold(
-          backgroundColor: const Color(0xFFF8FAFC),
-          body: SafeArea(
-            child: RefreshIndicator(
-              color: AppColors.primary,
-              onRefresh: () => _fetchDashboard(showLoading: false),
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16.0,
-                  vertical: 14.0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 1. Top Header Profile
-                    _buildHeaderProfile(isOnline),
+          backgroundColor: const Color(0xFFF3F7FB),
+          body: Container(
+            width: double.infinity,
+            height: double.infinity,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFFEAF2FA),
+                  Color(0xFFF3F7FB),
+                  Color(0xFFF6F9FC),
+                ],
+                stops: [0.0, 0.45, 1.0],
+              ),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  // 1. Sticky Top Bar Profile (Selalu mengikuti scroll di bagian atas)
+                  _buildStickyHeaderBar(isOnline),
 
-                    const SizedBox(height: 20),
+                  // 2. Scrollable Dashboard Body
+                  Expanded(
+                    child: RefreshIndicator(
+                      color: AppColors.primary,
+                      onRefresh: () => _fetchDashboard(showLoading: false),
+                      child: SingleChildScrollView(
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Ringkasan Hari Ini (Data Asli API)
+                                _buildTodaySummary(),
 
-                    // 2. Ringkasan Hari Ini (Data Asli API)
-                    _buildTodaySummary(),
+                                const SizedBox(height: 20),
 
-                    const SizedBox(height: 20),
+                                // Loading / Error Banner
+                                if (_isLoadingDashboard) ...[
+                                  _buildLoadingState(),
+                                  const SizedBox(height: 20),
+                                ] else if (_dashboardError != null) ...[
+                                  _buildErrorBanner(_dashboardError!),
+                                  const SizedBox(height: 20),
+                                ],
 
-                    // 3. Loading / Error Banner
-                    if (_isLoadingDashboard) ...[
-                      _buildLoadingState(),
-                      const SizedBox(height: 20),
-                    ] else if (_dashboardError != null) ...[
-                      _buildErrorBanner(_dashboardError!),
-                      const SizedBox(height: 20),
-                    ],
+                                // Pesanan Aktif Milik Teknisi (tampil kapan pun ada)
+                                if (activeOrders.isNotEmpty) ...[
+                                  _buildActiveOrdersSection(activeOrders),
+                                  const SizedBox(height: 22),
+                                ],
 
-                    // 4. Pesanan Aktif Milik Teknisi (tampil kapan pun ada)
-                    if (activeOrders.isNotEmpty) ...[
-                      _buildActiveOrdersSection(activeOrders),
-                      const SizedBox(height: 22),
-                    ],
+                                // Pesanan Tersedia (menunggu_teknisi) atau Mode Istirahat
+                                if (isOnline) ...[
+                                  _buildAvailableOrdersSection(availableOrders),
+                                ] else ...[
+                                  _buildRestModeCard(),
+                                ],
 
-                    // 5. Pesanan Tersedia (menunggu_teknisi) atau Mode Istirahat
-                    if (isOnline) ...[
-                      _buildAvailableOrdersSection(availableOrders),
-                    ] else ...[
-                      _buildRestModeCard(),
-                    ],
+                                const SizedBox(height: 18),
 
-                    const SizedBox(height: 18),
+                                // Banner Riwayat Pekerjaan Lengkap
+                                _buildHistoryBanner(),
 
-                    // 6. Banner Riwayat Pekerjaan Lengkap
-                    _buildHistoryBanner(),
-
-                    const SizedBox(height: 32),
-                  ],
-                ),
+                                const SizedBox(height: 24),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -353,244 +399,403 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     );
   }
 
-  Widget _buildHeaderProfile(bool isOnline) {
+  Widget _buildStickyHeaderBar(bool isOnline) {
     final tech = _orderState.technician;
 
-    return Row(
-      children: [
-        // Avatar Initials + Verified Badge
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primary,
-                border: Border.all(color: AppColors.border, width: 1.5),
-              ),
-              child: Center(
-                child: Text(
-                  tech.initials,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(
+              alpha: _isScrolled ? 0.08 : 0.03,
             ),
-            Positioned(
-              right: -2,
-              bottom: -2,
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
+            blurRadius: _isScrolled ? 18 : 8,
+            offset: Offset(0, _isScrolled ? 6 : 2),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18.0,
+                  vertical: 12.0,
                 ),
-                child: const Icon(
-                  Icons.check,
-                  size: 12,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(width: 10),
-        // Name, Rating, & Status Pill
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Halo, ${tech.name}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.star_rounded,
-                    size: 15,
-                    color: Color(0xFFF59E0B),
-                  ),
-                  const SizedBox(width: 3),
-                  Text(
-                    tech.formattedRating,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Container(
-                    width: 3,
-                    height: 3,
-                    decoration: const BoxDecoration(
-                      color: AppColors.textLight,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isOnline
-                            ? AppColors.badgeGreenBg
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                child: Row(
+                  children: [
+                    // Avatar Initials + Verified Badge
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const TechnicianProfileScreen(),
+                          ),
+                        );
+                      },
+                      child: Stack(
+                        clipBehavior: Clip.none,
                         children: [
                           Container(
-                            width: 6,
-                            height: 6,
+                            width: 48,
+                            height: 48,
                             decoration: BoxDecoration(
-                              color: isOnline
-                                  ? AppColors.success
-                                  : const Color(0xFF94A3B8),
                               shape: BoxShape.circle,
+                              color: const Color(0xFF0066B2),
+                              border: Border.all(
+                                color: const Color(0xFFDCEEFF),
+                                width: 2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primary.withValues(alpha: 0.16),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: Center(
+                              child: Text(
+                                tech.initials,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              isOnline ? 'Aktif' : 'Istirahat',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
+                          Positioned(
+                            right: -1,
+                            bottom: -1,
+                            child: Container(
+                              width: 19,
+                              height: 19,
+                              decoration: BoxDecoration(
                                 color: isOnline
-                                    ? AppColors.badgeGreenText
-                                    : AppColors.textSecondary,
+                                    ? AppColors.success
+                                    : AppColors.primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.check_rounded,
+                                size: 11,
+                                color: Colors.white,
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 6),
-        // Tombol Power Status Ketersediaan (Online / Offline)
-        Tooltip(
-          message: isOnline
-              ? 'Status Aktif (Online) — Ketuk untuk Istirahat'
-              : 'Status Istirahat (Offline) — Ketuk untuk Aktif',
-          child: Material(
-            color: isOnline ? AppColors.primary : const Color(0xFFE2E8F0),
-            shape: const CircleBorder(),
-            elevation: isOnline ? 2 : 0,
-            shadowColor: AppColors.primary.withValues(alpha: 0.35),
-            child: InkWell(
-              onTap: _isUpdatingStatus
-                  ? null
-                  : () => _handleToggleStatus(!isOnline),
-              customBorder: const CircleBorder(),
-              child: Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.power_settings_new_rounded,
-                  size: 20,
-                  color: isOnline
-                      ? Colors.white
-                      : const Color(0xFF475569),
+                    const SizedBox(width: 12),
+                    // Name, Rating, & Status Pill
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Halo, ${tech.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF0F172A),
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      size: 13.5,
+                                      color: Color(0xFFD97706),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      tech.formattedRating,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: const Color(0xFF92400E),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isOnline
+                                        ? const Color(0xFFDCFCE7)
+                                        : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: isOnline
+                                          ? const Color(0xFF86EFAC)
+                                          : const Color(0xFFE2E8F0),
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 6.5,
+                                        height: 6.5,
+                                        decoration: BoxDecoration(
+                                          color: isOnline
+                                              ? AppColors.success
+                                              : const Color(0xFF94A3B8),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          isOnline ? 'Aktif' : 'Istirahat',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: isOnline
+                                                ? AppColors.badgeGreenText
+                                                : const Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Tombol Power Status Ketersediaan (Online / Offline) - 44x44dp Tactile
+                    Tooltip(
+                      message: isOnline
+                          ? 'Status Aktif (Online) — Ketuk untuk Istirahat'
+                          : 'Status Istirahat (Offline) — Ketuk untuk Aktif',
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: isOnline
+                              ? [
+                                  BoxShadow(
+                                    color:
+                                        AppColors.primary.withValues(alpha: 0.28),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ]
+                              : const [],
+                        ),
+                        child: Material(
+                          color: isOnline
+                              ? const Color(0xFF0066B2)
+                              : const Color(0xFFEEF3F9),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            onTap: _isUpdatingStatus
+                                ? null
+                                : () {
+                                    HapticFeedback.lightImpact();
+                                    _handleToggleStatus(!isOnline);
+                                  },
+                            customBorder: const CircleBorder(),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: isOnline
+                                      ? const Color(0xFF38BDF8)
+                                          .withValues(alpha: 0.4)
+                                      : const Color(0xFFCBD5E1),
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: _isUpdatingStatus
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: isOnline
+                                            ? Colors.white
+                                            : AppColors.primary,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.power_settings_new_rounded,
+                                      size: 21,
+                                      color: isOnline
+                                          ? Colors.white
+                                          : const Color(0xFF475569),
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Notification bell with count badge - 44x44dp Tactile + Active Highlight
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: _notificationCount > 0
+                            ? [
+                                BoxShadow(
+                                  color:
+                                      AppColors.primary.withValues(alpha: 0.16),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : const [],
+                      ),
+                      child: Material(
+                        color: _notificationCount > 0
+                            ? const Color(0xFFE3F0FF)
+                            : const Color(0xFFEEF3F9),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () async {
+                            HapticFeedback.selectionClick();
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const NotificationScreen(),
+                              ),
+                            );
+                            if (mounted) {
+                              _fetchNotificationCount();
+                              _fetchDashboard(showLoading: false);
+                            }
+                          },
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: _notificationCount > 0
+                                        ? const Color(0xFF93C5FD)
+                                        : const Color(0xFFDCE6F2),
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: Icon(
+                                  _notificationCount > 0
+                                      ? Icons.notifications_active_rounded
+                                      : Icons.notifications_outlined,
+                                  size: 21,
+                                  color: _notificationCount > 0
+                                      ? const Color(0xFF0066B2)
+                                      : const Color(0xFF0F172A),
+                                ),
+                              ),
+                              if (_notificationCount > 0)
+                                Positioned(
+                                  right: -2,
+                                  top: -2,
+                                  child: Container(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 19,
+                                      minHeight: 19,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.error,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      _notificationCount > 99
+                                          ? '99+'
+                                          : '$_notificationCount',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                        height: 1.1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        // Notification bell with count badge
-        GestureDetector(
-          onTap: () async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const NotificationScreen()),
-            );
-            if (mounted) {
-              _fetchNotificationCount();
-              _fetchDashboard(showLoading: false);
-            }
-          },
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: const Icon(
-                  Icons.notifications_outlined,
-                  size: 20,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              if (_notificationCount > 0)
-                Positioned(
-                  right: -4,
-                  top: -4,
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minWidth: 18,
-                      minHeight: 18,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.error,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      _notificationCount > 99
-                          ? '99+'
-                          : '$_notificationCount',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        height: 1.1,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          // 3px Status Accent Bar at bottom of Sticky Header
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            height: 3,
+            width: double.infinity,
+            color: isOnline
+                ? const Color(0xFF10B981)
+                : const Color(0xFFE2E8F0),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -608,17 +813,37 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             Text(
               'Ringkasan Hari Ini',
               style: GoogleFonts.plusJakartaSans(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF0F172A),
+                letterSpacing: -0.3,
               ),
             ),
-            Text(
-              OrderModel.formatTodayIndonesian(),
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0xFFDCE6F2)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.calendar_today_rounded,
+                    size: 12,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    OrderModel.formatTodayIndonesian(),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF334155),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -630,70 +855,18 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             Expanded(
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 14),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: const [
-                        Text(
-                          'Pesanan',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        Icon(
-                          Icons.assignment_outlined,
-                          size: 15,
-                          color: AppColors.primary,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '$pesananMasukCount',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Masuk',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                      ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white, width: 1.2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
                     ),
                   ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            // Card 2: Proses
-            Expanded(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                decoration: BoxDecoration(
-                  color: prosesCount > 0
-                      ? const Color(0xFFF0F9FF)
-                      : Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: prosesCount > 0
-                        ? const Color(0xFFBAE6FD)
-                        : AppColors.border,
-                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -702,46 +875,44 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Proses',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: prosesCount > 0
-                                ? AppColors.primary
-                                : AppColors.textSecondary,
+                          'Pesanan',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF64748B),
                           ),
                         ),
-                        Icon(
-                          Icons.sync_rounded,
-                          size: 16,
-                          color: prosesCount > 0
-                              ? AppColors.primary
-                              : AppColors.textSecondary,
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE3F0FF),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.assignment_outlined,
+                            size: 15,
+                            color: Color(0xFF0066B2),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
-                      '$prosesCount',
+                      '$pesananMasukCount',
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 22,
+                        fontSize: 24,
                         fontWeight: FontWeight.w800,
-                        color: prosesCount > 0
-                            ? AppColors.primary
-                            : AppColors.textPrimary,
+                        color: const Color(0xFF0F172A),
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Sedang Dikerjakan',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      'Masuk',
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: prosesCount > 0
-                            ? AppColors.primary
-                            : AppColors.textMuted,
+                        color: const Color(0xFF64748B),
                       ),
                     ),
                   ],
@@ -749,56 +920,196 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            // Card 3: Selesai
+            // Card 2: Proses (Interactive Shortcut to Active Tab)
             Expanded(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFBBF7D0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: const [
-                        Text(
-                          'Selesai',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.success,
-                          ),
-                        ),
-                        Icon(
-                          Icons.check_circle_rounded,
-                          size: 15,
-                          color: AppColors.success,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const WorkActivityScreen(initialTab: 0),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: prosesCount > 0
+                          ? const Color(0xFFF0F7FF)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: prosesCount > 0
+                            ? const Color(0xFF93C5FD)
+                            : Colors.white,
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '$selesaiCount',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.successDark,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Proses',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: prosesCount > 0
+                                    ? AppColors.primary
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: prosesCount > 0
+                                    ? const Color(0xFFDCEEFF)
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                Icons.sync_rounded,
+                                size: 15,
+                                color: prosesCount > 0
+                                    ? AppColors.primary
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '$prosesCount',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: prosesCount > 0
+                                ? const Color(0xFF005BB5)
+                                : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Sedang Dikerjakan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: prosesCount > 0
+                                ? AppColors.primary
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Tuntas',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.successDark,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            // Card 3: Selesai (Interactive Shortcut to History Tab)
+            Expanded(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const WorkActivityScreen(initialTab: 1),
                       ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 14,
                     ),
-                  ],
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: const Color(0xFFBBF7D0),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.05),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Selesai',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.successDark,
+                              ),
+                            ),
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                Icons.check_circle_rounded,
+                                size: 15,
+                                color: AppColors.success,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '$selesaiCount',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.successDark,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Tuntas',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.successDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -811,11 +1122,18 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   Widget _buildLoadingState() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Colors.white),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         children: [
@@ -831,9 +1149,9 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           Text(
             'Memuat data dashboard teknisi...',
             style: GoogleFonts.plusJakartaSans(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF64748B),
             ),
           ),
         ],
@@ -844,21 +1162,21 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   Widget _buildErrorBanner(String message) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFFFEF2F2),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFECACA)),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFFECACA), width: 1.2),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: AppColors.error, size: 20),
+          const Icon(Icons.error_outline, color: AppColors.error, size: 21),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
               style: GoogleFonts.plusJakartaSans(
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 color: const Color(0xFF991B1B),
               ),
@@ -869,8 +1187,8 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             child: Text(
               'Coba Lagi',
               style: GoogleFonts.plusJakartaSans(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
                 color: AppColors.error,
               ),
             ),
@@ -890,35 +1208,52 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             Text(
               'Pesanan Aktif (${activeOrders.length})',
               style: GoogleFonts.plusJakartaSans(
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
+                color: const Color(0xFF0F172A),
+                letterSpacing: -0.3,
               ),
             ),
-            GestureDetector(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const WorkActivityScreen(initialTab: 0),
+            Material(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const WorkActivityScreen(initialTab: 0),
+                    ),
+                  );
+                },
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 5,
                   ),
-                );
-              },
-              child: Text(
-                'Lihat Aktivitas',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primary,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                  ),
+                  child: Text(
+                    'Lihat Aktivitas',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         ...activeOrders.map(
           (order) => Padding(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 14),
             child: _buildActiveOrderCard(order),
           ),
         ),
@@ -931,7 +1266,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     final String? actionLabel = order.nextActionLabel;
     final String? nextStatus = order.nextStatusValue;
 
-    Color actionColor = AppColors.primary;
+    Color actionColor = const Color(0xFF0066B2);
     IconData actionIcon = Icons.navigation_rounded;
     if (nextStatus == 'dikerjakan') {
       actionColor = const Color(0xFFD97706);
@@ -944,13 +1279,16 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.primary, width: 1.4),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.35),
+          width: 1.4,
+        ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: AppColors.primary.withValues(alpha: 0.08),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -958,17 +1296,18 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            height: 4,
-            decoration: const BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(15),
-                topRight: Radius.circular(15),
+            height: 5,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: actionColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(22),
+                topRight: Radius.circular(22),
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -976,41 +1315,51 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      order.id,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textSecondary,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        order.id,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF334155),
+                        ),
                       ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
+                        horizontal: 10,
+                        vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE0F2FE),
-                        borderRadius: BorderRadius.circular(8),
+                        color: const Color(0xFFE3F0FF),
+                        borderRadius: BorderRadius.circular(999),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
-                            width: 6,
-                            height: 6,
+                            width: 6.5,
+                            height: 6.5,
                             decoration: const BoxDecoration(
                               color: AppColors.primary,
                               shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           Text(
                             order.statusLabel,
                             style: GoogleFonts.plusJakartaSans(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF005BB5),
                             ),
                           ),
                         ],
@@ -1018,21 +1367,22 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Text(
                   order.customerName,
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 15,
+                    fontSize: 16.5,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: -0.2,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 5),
                 Row(
                   children: [
                     const Icon(
                       Icons.ac_unit_rounded,
-                      size: 15,
+                      size: 15.5,
                       color: AppColors.primary,
                     ),
                     const SizedBox(width: 6),
@@ -1040,91 +1390,108 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                       child: Text(
                         order.serviceTitle,
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF475569),
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.only(top: 1),
-                      child: Icon(
-                        Icons.location_on_outlined,
-                        size: 16,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        order.address,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (order.notes.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Text(
-                      'Catatan: ${order.notes}',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
+                const SizedBox(height: 12),
+                // Structured Location & Schedule Box for Easy Field Scanning
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
-                ],
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(
-                            Icons.access_time_rounded,
-                            size: 14,
-                            color: AppColors.textSecondary,
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.location_on_outlined,
+                              size: 17,
+                              color: AppColors.primary,
+                            ),
                           ),
-                          const SizedBox(width: 5),
-                          Flexible(
+                          const SizedBox(width: 8),
+                          Expanded(
                             child: Text(
-                              order.time,
-                              overflow: TextOverflow.ellipsis,
+                              order.address,
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11.5,
-                                color: AppColors.textSecondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF0F172A),
+                                height: 1.35,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.access_time_rounded,
+                            size: 15.5,
+                            color: Color(0xFF64748B),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              order.time,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (order.notes.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
                     ),
-                    const SizedBox(width: 8),
+                    child: Text(
+                      'Catatan: ${order.notes}',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const SizedBox.shrink(),
                     Text(
                       order.price,
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15,
+                        fontSize: 17,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.primary,
+                        color: const Color(0xFF0066B2),
                       ),
                     ),
                   ],
@@ -1133,37 +1500,39 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
-                    height: 40,
+                    height: 46,
                     child: OutlinedButton.icon(
                       onPressed: () async {
+                        HapticFeedback.selectionClick();
                         _orderState.selectedOrder = order;
                         await Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => ServiceExecutionScreen(order: order),
+                            builder: (_) =>
+                                ServiceExecutionScreen(order: order),
                           ),
                         );
                         if (mounted) {
                           await _fetchDashboard(showLoading: false);
                         }
                       },
-                      icon: const Icon(Icons.search_rounded, size: 16),
+                      icon: const Icon(Icons.search_rounded, size: 17),
                       label: Text(
                         'Detail Pengerjaan & Catat Temuan',
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.primary,
                         side: const BorderSide(
-                          color: AppColors.primary,
-                          width: 1.2,
+                          color: Color(0xFF93C5FD),
+                          width: 1.3,
                         ),
-                        backgroundColor: const Color(0xFFF0F9FF),
+                        backgroundColor: const Color(0xFFF0F7FF),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
                     ),
@@ -1171,38 +1540,53 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                 ],
                 if (actionLabel != null) ...[
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: ElevatedButton.icon(
-                      onPressed: isBusy
-                          ? null
-                          : () => _handleAdvanceOrderStatus(order),
-                      icon: isBusy
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Icon(actionIcon, size: 17),
-                      label: Text(
-                        isBusy ? 'Memproses...' : actionLabel,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: actionColor.withValues(alpha: 0.22),
+                          blurRadius: 14,
+                          offset: const Offset(0, 5),
                         ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: actionColor,
-                        disabledBackgroundColor:
-                            actionColor.withValues(alpha: 0.6),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                      ],
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        onPressed: isBusy
+                            ? null
+                            : () {
+                                HapticFeedback.lightImpact();
+                                _handleAdvanceOrderStatus(order);
+                              },
+                        icon: isBusy
+                            ? const SizedBox(
+                                width: 17,
+                                height: 17,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Icon(actionIcon, size: 18),
+                        label: Text(
+                          isBusy ? 'Memproses...' : actionLabel,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: actionColor,
+                          disabledBackgroundColor:
+                              actionColor.withValues(alpha: 0.6),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
                       ),
                     ),
@@ -1226,28 +1610,37 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             Text(
               'Pesanan Masuk (${availableOrders.length})',
               style: GoogleFonts.plusJakartaSans(
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
+                color: const Color(0xFF0F172A),
+                letterSpacing: -0.3,
               ),
             ),
-            Text(
-              'Status: Menunggu Teknisi',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0xFFDCE6F2)),
+              ),
+              child: Text(
+                'Status: Menunggu Teknisi',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF475569),
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (availableOrders.isEmpty)
           _buildEmptyOrderStateCard()
         else
           ...availableOrders.map(
             (order) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.only(bottom: 14),
               child: _buildAvailableOrderCard(order),
             ),
           ),
@@ -1279,37 +1672,41 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFBAE6FD), width: 1.2),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(24),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => _openIncomingOrderDetail(order),
+          borderRadius: BorderRadius.circular(24),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            _openIncomingOrderDetail(order);
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                height: 4,
+                height: 5,
+                width: double.infinity,
                 decoration: const BoxDecoration(
-                  color: AppColors.primary,
+                  color: Color(0xFF0066B2),
                   borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
+                    topLeft: Radius.circular(22),
+                    topRight: Radius.circular(22),
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1317,19 +1714,19 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 9,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE0F2FE),
-                            borderRadius: BorderRadius.circular(14),
+                            color: const Color(0xFFE3F0FF),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
-                                width: 6,
-                                height: 6,
+                                width: 6.5,
+                                height: 6.5,
                                 decoration: const BoxDecoration(
                                   color: AppColors.primary,
                                   shape: BoxShape.circle,
@@ -1340,8 +1737,8 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                 'Pesanan Baru Masuk',
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.badgeBlueText,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF005BB5),
                                 ),
                               ),
                             ],
@@ -1357,19 +1754,19 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                 Flexible(
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 3,
+                                      horizontal: 8,
+                                      vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
                                       color: AppColors.badgeGreenBg,
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         const Icon(
                                           Icons.two_wheeler_rounded,
-                                          size: 12,
+                                          size: 13,
                                           color: AppColors.success,
                                         ),
                                         const SizedBox(width: 4),
@@ -1379,8 +1776,8 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: GoogleFonts.plusJakartaSans(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
                                               color: AppColors.badgeGreenText,
                                             ),
                                           ),
@@ -1395,9 +1792,9 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                   maxLines: 1,
                                   softWrap: false,
                                   style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textSecondary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: const Color(0xFF64748B),
                                   ),
                                 ),
                               ],
@@ -1410,17 +1807,18 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                     Text(
                       order.customerName,
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 15,
+                        fontSize: 16.5,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
+                        color: const Color(0xFF0F172A),
+                        letterSpacing: -0.2,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Row(
                       children: [
                         const Icon(
                           Icons.ac_unit_rounded,
-                          size: 14,
+                          size: 15,
                           color: AppColors.primary,
                         ),
                         const SizedBox(width: 6),
@@ -1430,59 +1828,70 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                 ? '${order.serviceTitle} • ${order.acType}'
                                 : order.serviceTitle,
                             style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF475569),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 1),
-                          child: Icon(
-                            Icons.location_on_outlined,
-                            size: 16,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            order.address,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textPrimary,
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.location_on_outlined,
+                              size: 17,
+                              color: AppColors.primary,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              order.address,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF0F172A),
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     if (order.notes.isNotEmpty) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.all(11),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.border),
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
                         ),
                         child: Text(
                           'Keluhan: ${order.notes}',
                           style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF92400E),
                           ),
                         ),
                       ),
                     ],
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -1491,8 +1900,8 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                             children: [
                               const Icon(
                                 Icons.access_time_rounded,
-                                size: 15,
-                                color: AppColors.textSecondary,
+                                size: 15.5,
+                                color: Color(0xFF64748B),
                               ),
                               const SizedBox(width: 6),
                               Flexible(
@@ -1500,9 +1909,9 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                   order.time,
                                   overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.textSecondary,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF64748B),
                                   ),
                                 ),
                               ),
@@ -1516,16 +1925,17 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                             Text(
                               'Estimasi Biaya',
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 10.5,
-                                color: AppColors.textMuted,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF64748B),
                               ),
                             ),
                             Text(
                               order.price,
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 16,
+                                fontSize: 17,
                                 fontWeight: FontWeight.w800,
-                                color: AppColors.primary,
+                                color: const Color(0xFF0066B2),
                               ),
                             ),
                           ],
@@ -1533,25 +1943,41 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: ElevatedButton.icon(
-                        onPressed: () => _openIncomingOrderDetail(order),
-                        icon: const Icon(Icons.route_rounded, size: 18),
-                        label: Text(
-                          'Lihat Detail & Rute',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF0066B2)
+                                .withValues(alpha: 0.22),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
                           ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                        ],
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            _openIncomingOrderDetail(order);
+                          },
+                          icon: const Icon(Icons.route_rounded, size: 18),
+                          label: Text(
+                            'Lihat Detail & Rute',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0066B2),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
                         ),
                       ),
@@ -1568,28 +1994,35 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
 
   Widget _buildEmptyOrderStateCard() {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Colors.white, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
-            decoration: const BoxDecoration(
-              color: Color(0xFFF1F5F9),
-              shape: BoxShape.circle,
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE3F0FF),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: const Icon(
               Icons.inbox_outlined,
-              color: AppColors.textSecondary,
-              size: 20,
+              color: Color(0xFF0066B2),
+              size: 22,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1597,17 +2030,19 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                 Text(
                   'Belum ada pesanan masuk',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   'Tarik layar ke bawah untuk menyegarkan daftar pesanan terbaru.',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11.5,
-                    color: AppColors.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF64748B),
+                    height: 1.35,
                   ),
                 ),
               ],
@@ -1619,134 +2054,189 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   }
 
   Widget _buildRestModeCard() {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Center(
-        child: Column(
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: const BoxDecoration(
-                color: Color(0xFFF0F9FF),
-                shape: BoxShape.circle,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _isUpdatingStatus
+            ? null
+            : () {
+                HapticFeedback.lightImpact();
+                _handleToggleStatus(true);
+              },
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 22),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.white, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                blurRadius: 28,
+                offset: const Offset(0, 10),
               ),
-              child: const Icon(
-                Icons.pause_circle_outline_rounded,
-                size: 42,
-                color: AppColors.textLight,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '• Mode Istirahat',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
+            ],
+          ),
+          child: Center(
+            child: Column(
+              children: [
+                Container(
+                  width: 80,
+                  height: 80,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEAF3FF),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Center(
+                    child: Container(
+                      width: 58,
+                      height: 58,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFBAE6FD),
+                          width: 1.6,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.pause_circle_outline_rounded,
+                        size: 34,
+                        color: Color(0xFF0066B2),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 14),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '• Mode Istirahat',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF475569),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Mode Siaga Nonaktif',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Aktifkan status Anda di pojok kanan atas untuk mulai menerima order servis AC dari pelanggan.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF64748B),
+                    height: 1.45,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Mode Siaga Nonaktif',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Aktifkan status Anda di pojok kanan atas untuk mulai menerima order servis AC dari pelanggan.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w400,
-                color: AppColors.textSecondary,
-                height: 1.4,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildHistoryBanner() {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => const WorkActivityScreen(initialTab: 1),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const WorkActivityScreen(initialTab: 1),
+            ),
+          );
+        },
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFDBEAFE), width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withValues(alpha: 0.05),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
-        );
-      },
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFEFF6FF),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFDBEAFE)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE3F0FF),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.history_rounded,
+                  color: Color(0xFF0066B2),
+                  size: 21,
+                ),
               ),
-              child: const Icon(
-                Icons.history_rounded,
-                color: AppColors.primary,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Lihat Riwayat Pekerjaan Lengkap',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Lihat Riwayat Pekerjaan Lengkap',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0F172A),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Semua riwayat pesanan & rekap servis Anda',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                      color: AppColors.textSecondary,
+                    const SizedBox(height: 2),
+                    Text(
+                      'Semua riwayat pesanan & rekap servis Anda',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF64748B),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Icon(
-              Icons.arrow_forward_rounded,
-              size: 18,
-              color: AppColors.textSecondary,
-            ),
-          ],
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 16,
+                  color: Color(0xFF475569),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1754,52 +2244,67 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
 
   Widget _buildBottomNavigationBar() {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: Colors.white,
-        border: Border(
-          top: BorderSide(color: AppColors.border, width: 1),
+        border: const Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _buildNavItem(
-                icon: Icons.home_rounded,
-                label: 'Beranda',
-                isSelected: true,
-                onTap: () {},
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildNavItem(
+                    icon: Icons.home_rounded,
+                    label: 'Beranda',
+                    isSelected: true,
+                    onTap: () {},
+                  ),
+                  _buildNavItem(
+                    icon: Icons.assignment_outlined,
+                    label: 'Aktivitas',
+                    isSelected: false,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const WorkActivityScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _buildNavItem(
+                    icon: Icons.person_outline_rounded,
+                    label: 'Profil',
+                    isSelected: false,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const TechnicianProfileScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
-              _buildNavItem(
-                icon: Icons.assignment_outlined,
-                label: 'Aktivitas',
-                isSelected: false,
-                onTap: () {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const WorkActivityScreen(),
-                    ),
-                  );
-                },
-              ),
-              _buildNavItem(
-                icon: Icons.person_outline_rounded,
-                label: 'Profil',
-                isSelected: false,
-                onTap: () {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const TechnicianProfileScreen(),
-                    ),
-                  );
-                },
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1814,12 +2319,13 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFDCEEFE) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          color: isSelected ? const Color(0xFFE3F0FF) : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1827,15 +2333,19 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             Icon(
               icon,
               size: 22,
-              color: isSelected ? AppColors.primary : AppColors.textSecondary,
+              color: isSelected
+                  ? const Color(0xFF0066B2)
+                  : const Color(0xFF64748B),
             ),
             const SizedBox(height: 3),
             Text(
               label,
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? AppColors.primary : AppColors.textSecondary,
+                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                color: isSelected
+                    ? const Color(0xFF0066B2)
+                    : const Color(0xFF64748B),
               ),
             ),
           ],

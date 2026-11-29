@@ -228,128 +228,210 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Pendaftaran Mitra Baru',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
+    final int filledOtpCount =
+        _otpControllers.where((c) => c.text.trim().isNotEmpty).length;
+    final bool isOtpComplete = filledOtpCount == 6;
+
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF3F7FB),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          leading: IconButton(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(
+              Icons.arrow_back_rounded,
+              color: Color(0xFF0F172A),
             ),
-            const SizedBox(height: 2),
-            Text(
-              'Langkah 2 dari 2: Verifikasi & OTP',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(3),
-          child: Container(
-            color: AppColors.primary,
-            height: 3,
+            onPressed: () => Navigator.pop(context),
           ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        child: Column(
-          children: [
-            // Alert Card: Tahap Terakhir Validasi Lapangan
-            _buildValidationAlertCard(),
-
-            const SizedBox(height: 16),
-
-            // Section 1: Verifikasi WhatsApp
-            _buildOtpSection(),
-
-            const SizedBox(height: 16),
-
-            // Section 2: Dokumen & Identitas Teknisi
-            _buildDocumentsSection(),
-
-            const SizedBox(height: 90), // Spacing for sticky bottom button
-          ],
-        ),
-      ),
-      bottomSheet: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(
-            top: BorderSide(color: AppColors.border, width: 1),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          child: SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton(
-              onPressed: _isSubmitting ? null : _submitRegistration,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.7),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Pendaftaran Mitra Baru',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F172A),
+                  letterSpacing: -0.3,
                 ),
               ),
-              child: _isSubmitting
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'Kirim Pendaftaran & Verifikasi',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.arrow_forward, size: 18),
-                      ],
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
                     ),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      'Langkah 2 dari 2: Verifikasi & OTP',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(3),
+            child: Container(
+              color: AppColors.primary,
+              height: 3,
+            ),
+          ),
+        ),
+        body: Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFFEAF2FA),
+                Color(0xFFF3F7FB),
+                Color(0xFFF6F9FC),
+              ],
+              stops: [0.0, 0.45, 1.0],
+            ),
+          ),
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Column(
+                  children: [
+                    // Alert Card: Tahap Terakhir Validasi Lapangan
+                    _buildValidationAlertCard(),
+
+                    const SizedBox(height: 16),
+
+                    // Section 1: Verifikasi WhatsApp
+                    _buildOtpSection(isOtpComplete: isOtpComplete),
+
+                    const SizedBox(height: 16),
+
+                    // Section 2: Dokumen & Identitas Teknisi
+                    _buildDocumentsSection(),
+
+                    const SizedBox(height: 100), // Spacing for sticky bottom button
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        bottomSheet: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: const Border(
+              top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+                blurRadius: 16,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: SafeArea(
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0066B2).withValues(
+                          alpha: isOtpComplete ? 0.30 : 0.16,
+                        ),
+                        blurRadius: isOtpComplete ? 18 : 10,
+                        offset: Offset(0, isOtpComplete ? 6 : 4),
+                      ),
+                    ],
+                  ),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () {
+                              HapticFeedback.lightImpact();
+                              _submitRegistration();
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isOtpComplete
+                            ? const Color(0xFF005CA3)
+                            : const Color(0xFF0066B2),
+                        disabledBackgroundColor:
+                            const Color(0xFF0066B2).withValues(alpha: 0.7),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: _isSubmitting
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Kirim Pendaftaran & Verifikasi',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.1,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 19,
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -359,26 +441,33 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
 
   Widget _buildValidationAlertCard() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border, width: 1),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Colors.white, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: const Color(0xFFE0F2FE),
-              borderRadius: BorderRadius.circular(12),
+              color: const Color(0xFFE3F0FF),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: const Icon(
               Icons.verified_user_rounded,
-              color: AppColors.primary,
-              size: 22,
+              color: Color(0xFF0066B2),
+              size: 23,
             ),
           ),
           const SizedBox(width: 14),
@@ -389,19 +478,20 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
                 Text(
                   'Tahap Terakhir Validasi Lapangan',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF0F172A),
+                    letterSpacing: -0.2,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Text(
                   'Lengkapi kode verifikasi instan dan berkas teknisi untuk mengaktifkan akun pengerjaan servis AC.',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w400,
-                    color: AppColors.textSecondary,
-                    height: 1.35,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF64748B),
+                    height: 1.4,
                   ),
                 ),
               ],
@@ -412,55 +502,79 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
     );
   }
 
-  Widget _buildOtpSection() {
+  Widget _buildOtpSection({required bool isOtpComplete}) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border, width: 1),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 28,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Section Label
-          Text(
-            'BAGIAN 1',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: AppColors.primary,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Verifikasi WhatsApp',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'BAGIAN 1',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Verifikasi WhatsApp',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0F172A),
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
+              ),
+              if (isOtpComplete)
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 20,
+                  color: Color(0xFF10B981),
+                ),
+            ],
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
 
           // Destination Phone Card
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0F9FF),
-              borderRadius: BorderRadius.circular(12),
+              color: const Color(0xFFF5F9FF),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(color: const Color(0xFFBAE6FD), width: 1),
             ),
             child: Row(
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
                     color: AppColors.badgeGreenBg,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Icon(
                     Icons.chat_rounded,
@@ -476,31 +590,52 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
                       Text(
                         'Kode dikirim ke nomor:',
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.textSecondary,
+                          color: const Color(0xFF64748B),
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         _formatDisplayPhone(_state.data.phone),
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF0F172A),
                         ),
                       ),
                     ],
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Text(
-                    'Ubah Nomor',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
+                Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.pop(context);
+                    },
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0xFFBFDBFE),
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        'Ubah Nomor',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -516,8 +651,8 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
               'Masukkan 6-Digit Kode OTP WhatsApp',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1E293B),
               ),
             ),
           ),
@@ -531,8 +666,8 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
               6,
               (index) => Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(right: index < 5 ? 6 : 0),
-                  child: _buildOtpDigitBox(index),
+                  padding: EdgeInsets.only(right: index < 5 ? 7 : 0),
+                  child: _buildOtpDigitBox(index, isOtpComplete: isOtpComplete),
                 ),
               ),
             ),
@@ -543,35 +678,47 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
           // Countdown Timer / Resend
           Center(
             child: _countdownSeconds > 0
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.access_time_rounded,
-                        size: 15,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Kirim ulang kode dalam ',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textSecondary,
+                ? Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.access_time_rounded,
+                          size: 15,
+                          color: Color(0xFF64748B),
                         ),
-                      ),
-                      Text(
-                        _formatCountdown(_countdownSeconds),
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
+                        const SizedBox(width: 6),
+                        Text(
+                          'Kirim ulang kode dalam ',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: const Color(0xFF64748B),
+                          ),
                         ),
-                      ),
-                    ],
+                        Text(
+                          _formatCountdown(_countdownSeconds),
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   )
                 : TextButton(
                     onPressed: () {
+                      HapticFeedback.selectionClick();
                       _startCountdown();
                       ScaffoldMessenger.of(context).hideCurrentSnackBar();
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -584,7 +731,7 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
                     child: Text(
                       'Kirim Ulang Kode OTP',
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: AppColors.primary,
                       ),
@@ -596,18 +743,35 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
     );
   }
 
-  Widget _buildOtpDigitBox(int index) {
+  Widget _buildOtpDigitBox(int index, {required bool isOtpComplete}) {
     final bool hasFocus = _focusNodes[index].hasFocus;
+    final bool hasValue = _otpControllers[index].text.trim().isNotEmpty;
 
-    return Container(
-      height: 50,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      height: 54,
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
+        color: hasFocus || hasValue ? Colors.white : const Color(0xFFEEF3F9),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: hasFocus ? AppColors.primary : AppColors.borderInput,
-          width: hasFocus ? 2.0 : 1.5,
+          color: hasFocus
+              ? AppColors.primary
+              : isOtpComplete
+                  ? const Color(0xFF10B981)
+                  : hasValue
+                      ? AppColors.primary.withValues(alpha: 0.5)
+                      : const Color(0xFFE2E8F0),
+          width: hasFocus ? 2.0 : 1.3,
         ),
+        boxShadow: hasFocus
+            ? [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.14),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : const [],
       ),
       child: Center(
         child: TextField(
@@ -618,9 +782,9 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
           maxLength: 6,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           style: GoogleFonts.plusJakartaSans(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF0F172A),
           ),
           decoration: const InputDecoration(
             counterText: '',
@@ -628,6 +792,7 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
             contentPadding: EdgeInsets.zero,
           ),
           onChanged: (val) {
+            HapticFeedback.selectionClick();
             if (val.length > 1) {
               // Handle paste of multi-digit OTP
               final chars = val.split('');
@@ -653,11 +818,18 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
 
   Widget _buildDocumentsSection() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border, width: 1),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 28,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -669,29 +841,30 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen> {
               fontSize: 11,
               fontWeight: FontWeight.w800,
               color: AppColors.primary,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Dokumen & Identitas Teknisi',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+              letterSpacing: 0.6,
             ),
           ),
           const SizedBox(height: 3),
           Text(
+            'Dokumen & Identitas Teknisi',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF0F172A),
+              letterSpacing: -0.2,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
             'Verifikasi biometrik kepemilikan e-KTP dan sertifikasi teknis resmi.',
             style: GoogleFonts.plusJakartaSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w400,
-              color: AppColors.textSecondary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF64748B),
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
 
           // Card 1: Foto Selfie Memegang e-KTP
           _buildKtpDocumentCard(),

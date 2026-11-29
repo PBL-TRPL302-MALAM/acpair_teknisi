@@ -192,29 +192,51 @@ class TemuanModel {
 
 class NotificationModel {
   final int id;
+  final String rawId;
   final String judul;
   final String pesan;
   final String waktu;
+  final String createdAt;
   final int? orderId;
   final bool isRead;
   final String tipe;
 
   const NotificationModel({
     this.id = 0,
+    this.rawId = '',
     required this.judul,
     required this.pesan,
     required this.waktu,
+    this.createdAt = '',
     this.orderId,
     this.isRead = false,
     this.tipe = '',
   });
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
-    final int id = OrderModel._parseInt(json['id'] ?? json['notification_id']);
+    final Map<String, dynamic>? nestedData = json['data'] is Map<String, dynamic>
+        ? json['data'] as Map<String, dynamic>
+        : (json['data'] is Map
+            ? Map<String, dynamic>.from(json['data'] as Map)
+            : null);
+
+    final dynamic rawIdValue = OrderModel._firstNonEmpty([
+      json['id'],
+      json['notification_id'],
+      json['id_notifikasi'],
+      nestedData?['id'],
+      nestedData?['notification_id'],
+    ]);
+    final int id = OrderModel._parseInt(rawIdValue);
+    final String rawId = (rawIdValue ?? '').toString().trim();
+
     final String judul = (OrderModel._firstNonEmpty([
               json['judul'],
               json['title'],
               json['subject'],
+              nestedData?['judul'],
+              nestedData?['title'],
+              nestedData?['subject'],
             ]) ??
             'Notifikasi')
         .toString()
@@ -224,6 +246,19 @@ class NotificationModel {
               json['message'],
               json['body'],
               json['deskripsi'],
+              nestedData?['pesan'],
+              nestedData?['message'],
+              nestedData?['body'],
+              nestedData?['deskripsi'],
+            ]) ??
+            '')
+        .toString()
+        .trim();
+    final String createdAt = (OrderModel._firstNonEmpty([
+              json['created_at'],
+              json['tanggal'],
+              nestedData?['created_at'],
+              nestedData?['tanggal'],
             ]) ??
             '')
         .toString()
@@ -234,18 +269,45 @@ class NotificationModel {
         json['created_at'],
         json['updated_at'],
         json['tanggal'],
+        nestedData?['waktu'],
+        nestedData?['created_at'],
       ]),
     );
-    final int parsedOrderId =
-        OrderModel._parseInt(json['order_id'] ?? json['id_order']);
+
+    int parsedOrderId = OrderModel._parseInt(
+      OrderModel._firstNonEmpty([
+        json['order_id'],
+        json['id_order'],
+        json['pesanan_id'],
+        json['id_pesanan'],
+        nestedData?['order_id'],
+        nestedData?['id_order'],
+        nestedData?['pesanan_id'],
+        nestedData?['id_pesanan'],
+      ]),
+    );
+    if (parsedOrderId <= 0) {
+      final RegExpMatch? match =
+          RegExp(r'ORD-(\d+)', caseSensitive: false).firstMatch('$judul $pesan');
+      if (match != null) {
+        parsedOrderId = int.tryParse(match.group(1) ?? '') ?? 0;
+      }
+    }
+
     final bool isRead = json['is_read'] == true ||
         json['is_read'] == 1 ||
         json['dibaca'] == true ||
         json['dibaca'] == 1 ||
-        json['read_at'] != null;
+        json['read_at'] != null ||
+        nestedData?['is_read'] == true ||
+        nestedData?['is_read'] == 1 ||
+        nestedData?['dibaca'] == true ||
+        nestedData?['dibaca'] == 1;
     final String tipe = (OrderModel._firstNonEmpty([
               json['tipe'],
               json['type'],
+              nestedData?['tipe'],
+              nestedData?['type'],
             ]) ??
             '')
         .toString()
@@ -254,9 +316,11 @@ class NotificationModel {
 
     return NotificationModel(
       id: id,
+      rawId: rawId,
       judul: judul,
       pesan: pesan,
       waktu: waktu,
+      createdAt: createdAt,
       orderId: parsedOrderId > 0 ? parsedOrderId : null,
       isRead: isRead,
       tipe: tipe,

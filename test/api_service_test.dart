@@ -651,5 +651,141 @@ void main() {
       expect(state.pesananTersedia.first.orderId, 72);
       expect(state.jumlahPesananMasuk, 1);
     });
+
+    test('markNotificationAsRead and markAllNotificationsAsRead persist read keys in SharedPreferences', () async {
+      SharedPreferences.setMockInitialValues({
+        'id': 9,
+        'user_id': 9,
+      });
+
+      expect(await ApiService.getReadNotificationKeys(userId: 9), isEmpty);
+
+      await ApiService.markNotificationAsRead(
+        notificationId: 101,
+        orderId: 50,
+        judul: 'Pesanan Baru',
+        waktu: '10:00',
+        userId: 9,
+      );
+
+      final readAfterSingle = await ApiService.getReadNotificationKeys(userId: 9);
+      expect(readAfterSingle, contains('id_101'));
+
+      await ApiService.markAllNotificationsAsRead(
+        keys: ['id_102', 'sig_51_Pembayaran Lunas_10:30'],
+        notificationIds: [102, 103],
+        userId: 9,
+      );
+
+      final readAfterAll = await ApiService.getReadNotificationKeys(userId: 9);
+      expect(
+        readAfterAll,
+        containsAll([
+          'id_101',
+          'id_102',
+          'id_103',
+          'sig_51_Pembayaran Lunas_10:30',
+        ]),
+      );
+
+      // Setelah logout (clearSession) dan login ulang, status notifikasi yang sudah dibaca tetap tersimpan
+      await ApiService.clearSession();
+      await ApiService.saveApprovedSession(
+        token: 'relogin_token_9',
+        id: 9,
+        nama: 'Teknisi Uji',
+        noTelepon: '081234567890',
+        statusKetersediaan: 'online',
+      );
+      final readAfterRelogin = await ApiService.getReadNotificationKeys(userId: 9);
+      expect(
+        readAfterRelogin,
+        containsAll([
+          'id_101',
+          'id_102',
+          'id_103',
+          'sig_51_Pembayaran Lunas_10:30',
+        ]),
+      );
+
+      // Pastikan notifikasi dengan waktu relatif yang berubah saat login ulang tetap cocok dengan cache
+      final firstLoginNotif = NotificationModel.fromJson({
+        'judul': 'Pesanan Baru Masuk',
+        'pesan': 'Ada pesanan servis AC #ORD-88 di Bandung.',
+        'waktu': '2 menit yang lalu',
+      });
+      final firstKeys = ApiService.buildNotificationKeysForModel(
+        firstLoginNotif,
+        index: 0,
+      );
+      await ApiService.markAllNotificationsAsRead(keys: firstKeys, userId: 9);
+
+      await ApiService.clearSession();
+      await ApiService.saveApprovedSession(
+        token: 'relogin_token_9_b',
+        id: 9,
+        nama: 'Teknisi Uji',
+        noTelepon: '081234567890',
+        statusKetersediaan: 'online',
+      );
+
+      final secondLoginNotif = NotificationModel.fromJson({
+        'judul': 'Pesanan Baru Masuk',
+        'pesan': 'Ada pesanan servis AC #ORD-88 di Bandung.',
+        'waktu': '15 menit yang lalu',
+      });
+      final secondKeys = ApiService.buildNotificationKeysForModel(
+        secondLoginNotif,
+        index: 0,
+      );
+      final cachedKeys = await ApiService.getReadNotificationKeys(userId: 9);
+      expect(secondKeys.any((k) => cachedKeys.contains(k)), isTrue);
+    });
+
+    test('updateTechnicianProfile and changeTechnicianPin validate and persist profile & PIN updates', () async {
+      SharedPreferences.setMockInitialValues({
+        'token': 'token_11',
+        'id': 11,
+        'user_id': 11,
+        'nama': 'Andi Lama',
+        'no_telepon': '081211112222',
+        'domisili_kota': 'Jakarta',
+        'kompetensi': 'Cuci AC',
+        'saved_pin': '123456',
+        'saved_pin_11': '123456',
+      });
+
+      final updateRes = await ApiService.updateTechnicianProfile(
+        teknisiId: 11,
+        nama: 'Andi Pratama',
+        noTelepon: '0812 9999 8888',
+        domisiliKota: 'Bandung',
+        kompetensi: 'Cuci & Pembersihan AC, Tambah / Isi Freon',
+        dokumenVerifikasiName: 'ktp_andi.jpg',
+      );
+      expect(updateRes.success, isTrue);
+      expect(OrderState().technician.name, 'Andi Pratama');
+      expect(OrderState().technician.phone, '081299998888');
+      expect(OrderState().technician.domisiliKota, 'Bandung');
+
+      final savedDocs = await ApiService.getSavedProfileDocuments(teknisiId: 11);
+      expect(savedDocs['ktp_name'], 'ktp_andi.jpg');
+
+      final wrongOldPinRes = await ApiService.changeTechnicianPin(
+        teknisiId: 11,
+        currentPin: '000000',
+        newPin: '654321',
+        confirmPin: '654321',
+      );
+      expect(wrongOldPinRes.success, isFalse);
+
+      final validPinRes = await ApiService.changeTechnicianPin(
+        teknisiId: 11,
+        currentPin: '123456',
+        newPin: '654321',
+        confirmPin: '654321',
+      );
+      expect(validPinRes.success, isTrue);
+    });
   });
 }
