@@ -166,6 +166,14 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   Future<void> _handleToggleStatus(bool newValue) async {
     if (_isUpdatingStatus) return;
 
+    if (_orderState.isDeactivated) {
+      _showSnackBar(
+        'Akun mitra Anda sedang dinonaktifkan oleh Admin. Anda belum dapat mengaktifkan status Online.',
+        isError: true,
+      );
+      return;
+    }
+
     final bool previousStatus = _orderState.isOnline;
     setState(() {
       _isUpdatingStatus = true;
@@ -369,8 +377,10 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                   const SizedBox(height: 22),
                                 ],
 
-                                // Pesanan Tersedia (menunggu_teknisi) atau Mode Istirahat
-                                if (isOnline) ...[
+                                // Pesanan Tersedia (menunggu_teknisi), Mode Istirahat, atau Akun Nonaktif
+                                if (_orderState.isDeactivated) ...[
+                                  _buildDeactivatedAccountCard(),
+                                ] else if (isOnline) ...[
                                   _buildAvailableOrdersSection(availableOrders),
                                 ] else ...[
                                   _buildRestModeCard(),
@@ -401,6 +411,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
 
   Widget _buildStickyHeaderBar(bool isOnline) {
     final tech = _orderState.technician;
+    final bool isDeactivated = _orderState.isDeactivated;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -559,14 +570,18 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                     vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: isOnline
-                                        ? const Color(0xFFDCFCE7)
-                                        : const Color(0xFFF1F5F9),
+                                    color: isDeactivated
+                                        ? const Color(0xFFFEF2F2)
+                                        : (isOnline
+                                            ? const Color(0xFFDCFCE7)
+                                            : const Color(0xFFF1F5F9)),
                                     borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color: isOnline
-                                          ? const Color(0xFF86EFAC)
-                                          : const Color(0xFFE2E8F0),
+                                      color: isDeactivated
+                                          ? const Color(0xFFFECACA)
+                                          : (isOnline
+                                              ? const Color(0xFF86EFAC)
+                                              : const Color(0xFFE2E8F0)),
                                       width: 1,
                                     ),
                                   ),
@@ -577,24 +592,30 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                         width: 6.5,
                                         height: 6.5,
                                         decoration: BoxDecoration(
-                                          color: isOnline
-                                              ? AppColors.success
-                                              : const Color(0xFF94A3B8),
+                                          color: isDeactivated
+                                              ? AppColors.error
+                                              : (isOnline
+                                                  ? AppColors.success
+                                                  : const Color(0xFF94A3B8)),
                                           shape: BoxShape.circle,
                                         ),
                                       ),
                                       const SizedBox(width: 5),
                                       Flexible(
                                         child: Text(
-                                          isOnline ? 'Aktif' : 'Istirahat',
+                                          isDeactivated
+                                              ? 'Nonaktif'
+                                              : (isOnline ? 'Aktif' : 'Istirahat'),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.plusJakartaSans(
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w800,
-                                            color: isOnline
-                                                ? AppColors.badgeGreenText
-                                                : const Color(0xFF64748B),
+                                            color: isDeactivated
+                                                ? AppColors.error
+                                                : (isOnline
+                                                    ? AppColors.badgeGreenText
+                                                    : const Color(0xFF64748B)),
                                           ),
                                         ),
                                       ),
@@ -608,16 +629,18 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Tombol Power Status Ketersediaan (Online / Offline) - 44x44dp Tactile
+                    // Tombol Power Status Ketersediaan (Online / Offline / Nonaktif) - 44x44dp Tactile
                     Tooltip(
-                      message: isOnline
-                          ? 'Status Aktif (Online) — Ketuk untuk Istirahat'
-                          : 'Status Istirahat (Offline) — Ketuk untuk Aktif',
+                      message: isDeactivated
+                          ? 'Akun Nonaktif — Dikunci oleh Admin'
+                          : (isOnline
+                              ? 'Status Aktif (Online) — Ketuk untuk Istirahat'
+                              : 'Status Istirahat (Offline) — Ketuk untuk Aktif'),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          boxShadow: isOnline
+                          boxShadow: (isOnline && !isDeactivated)
                               ? [
                                   BoxShadow(
                                     color:
@@ -629,9 +652,11 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                               : const [],
                         ),
                         child: Material(
-                          color: isOnline
-                              ? const Color(0xFF0066B2)
-                              : const Color(0xFFEEF3F9),
+                          color: isDeactivated
+                              ? const Color(0xFFFEF2F2)
+                              : (isOnline
+                                  ? const Color(0xFF0066B2)
+                                  : const Color(0xFFEEF3F9)),
                           shape: const CircleBorder(),
                           child: InkWell(
                             onTap: _isUpdatingStatus
@@ -648,10 +673,12 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: isOnline
-                                      ? const Color(0xFF38BDF8)
-                                          .withValues(alpha: 0.4)
-                                      : const Color(0xFFCBD5E1),
+                                  color: isDeactivated
+                                      ? const Color(0xFFFECACA)
+                                      : (isOnline
+                                          ? const Color(0xFF38BDF8)
+                                              .withValues(alpha: 0.4)
+                                          : const Color(0xFFCBD5E1)),
                                   width: 1.2,
                                 ),
                               ),
@@ -667,11 +694,15 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                                       ),
                                     )
                                   : Icon(
-                                      Icons.power_settings_new_rounded,
+                                      isDeactivated
+                                          ? Icons.lock_outline_rounded
+                                          : Icons.power_settings_new_rounded,
                                       size: 21,
-                                      color: isOnline
-                                          ? Colors.white
-                                          : const Color(0xFF475569),
+                                      color: isDeactivated
+                                          ? AppColors.error
+                                          : (isOnline
+                                              ? Colors.white
+                                              : const Color(0xFF475569)),
                                     ),
                             ),
                           ),
@@ -2049,6 +2080,108 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDeactivatedAccountCard() {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFFECACA), width: 1.3),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 28,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Center(
+        child: Column(
+          children: [
+            Container(
+              width: 78,
+              height: 78,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFEF2F2),
+                shape: BoxShape.circle,
+              ),
+              child: const Center(
+                child: Icon(
+                  Icons.block_rounded,
+                  size: 36,
+                  color: AppColors.error,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Text(
+                '• Akun Mitra Nonaktif',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.error,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Akun Sedang Dinonaktifkan',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF0F172A),
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Status ketersediaan akun Anda saat ini "nonaktif" sehingga sakelar Online dikunci dan Anda belum dapat menerima pesanan masuk. Hubungi Admin AcPair atau tarik layar ke bawah untuk memeriksa status terbaru.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF64748B),
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 40,
+              child: OutlinedButton.icon(
+                onPressed: _isLoadingDashboard
+                    ? null
+                    : () => _fetchDashboard(showLoading: true),
+                icon: const Icon(Icons.sync_rounded, size: 17),
+                label: Text(
+                  'Cek Status Akun',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.primary),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

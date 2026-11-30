@@ -66,8 +66,28 @@ void main() {
         ApiService.normalizeVerificationStatus('ditolak'),
         'ditolak',
       );
+      expect(
+        ApiService.isDeactivatedAvailability('nonaktif'),
+        isTrue,
+      );
+      expect(
+        ApiService.isDeactivatedAvailability('offline'),
+        isFalse,
+      );
 
       final orderState = OrderState();
+      orderState.clearTechnicianSession();
+      orderState.updateTechnicianSession(
+        id: 25,
+        name: 'Teknisi Nonaktif',
+        phone: '081200009999',
+        statusKetersediaan: 'nonaktif',
+      );
+      expect(orderState.isDeactivated, isTrue);
+      expect(orderState.isOnline, isFalse);
+      // Tombol power tidak boleh mengubah status nonaktif ke online
+      orderState.toggleOnline(true);
+      expect(orderState.isOnline, isFalse);
       orderState.clearTechnicianSession();
       orderState.setPendingVerificationSession(
         id: 19,

@@ -153,8 +153,45 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
       final Map<String, dynamic> data = result.data ?? <String, dynamic>{};
       final String status =
           (data['status_verifikasi'] ?? '').toString().trim().toLowerCase();
+      final String availStatus =
+          (data['status_ketersediaan'] ?? '').toString().trim().toLowerCase();
+      final bool isNonaktif =
+          ApiService.isDeactivatedAvailability(availStatus, rawMessage: result.message);
       final String catatan =
           (data['catatan_verifikasi'] ?? '').toString().trim();
+
+      if (isNonaktif && status != 'menunggu' && status != 'ditolak') {
+        final String domisili =
+            (data['domisili_kota'] ?? _resolvedDomisili).toString().trim();
+        final String komp =
+            (data['kompetensi'] ?? _resolvedKompetensi).toString().trim();
+
+        setState(() {
+          _statusVerifikasi = 'nonaktif';
+          if (catatan.isNotEmpty) {
+            _catatanVerifikasi = catatan;
+          } else if (result.message.isNotEmpty) {
+            _catatanVerifikasi = result.message;
+          }
+        });
+        _orderState.setPendingVerificationSession(
+          id: _resolvedId,
+          name: _resolvedName,
+          phone: _resolvedPhone,
+          pin: _resolvedPin,
+          token: _resolvedToken,
+          statusVerifikasi: 'nonaktif',
+          catatanVerifikasi: _catatanVerifikasi,
+          domisiliKota: domisili,
+          kompetensi: komp,
+        );
+        _showSnackBar(
+          'Akun mitra teknisi Anda masih berstatus Nonaktif oleh Admin. Silakan hubungi Admin AcPair.',
+          backgroundColor: const Color(0xFF475569),
+          icon: Icons.block_rounded,
+        );
+        return;
+      }
 
       if (status == 'disetujui') {
         final int id = (data['id'] is int)
@@ -308,6 +345,7 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isRejected = _statusVerifikasi == 'ditolak';
+    final bool isDeactivated = _statusVerifikasi == 'nonaktif';
     final String displayPhone = _resolvedPhone.isNotEmpty ? _resolvedPhone : '-';
     final String rejectionReasonText = _catatanVerifikasi.isNotEmpty
         ? _catatanVerifikasi
@@ -354,7 +392,9 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Status Verifikasi Mitra',
+                isDeactivated
+                    ? 'Status Akun Mitra'
+                    : 'Status Verifikasi Mitra',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
@@ -368,12 +408,16 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
               decoration: BoxDecoration(
                 color: isRejected
                     ? const Color(0xFFFEF2F2)
-                    : const Color(0xFFFEF3C7),
+                    : (isDeactivated
+                        ? const Color(0xFFF1F5F9)
+                        : const Color(0xFFFEF3C7)),
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(
                   color: isRejected
                       ? const Color(0xFFFECACA)
-                      : const Color(0xFFFDE68A),
+                      : (isDeactivated
+                          ? const Color(0xFFCBD5E1)
+                          : const Color(0xFFFDE68A)),
                   width: 1.2,
                 ),
               ),
@@ -383,21 +427,29 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                   Icon(
                     isRejected
                         ? Icons.cancel_rounded
-                        : Icons.hourglass_top_rounded,
+                        : (isDeactivated
+                            ? Icons.block_rounded
+                            : Icons.hourglass_top_rounded),
                     size: 13.5,
                     color: isRejected
                         ? AppColors.error
-                        : const Color(0xFFD97706),
+                        : (isDeactivated
+                            ? const Color(0xFF475569)
+                            : const Color(0xFFD97706)),
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    isRejected ? 'Ditolak' : 'Menunggu',
+                    isRejected
+                        ? 'Ditolak'
+                        : (isDeactivated ? 'Nonaktif' : 'Menunggu'),
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w800,
                       color: isRejected
                           ? AppColors.error
-                          : const Color(0xFFB45309),
+                          : (isDeactivated
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFB45309)),
                     ),
                   ),
                 ],
@@ -410,7 +462,9 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
           child: Container(
             color: isRejected
                 ? const Color(0xFFF87171)
-                : const Color(0xFFF59E0B),
+                : (isDeactivated
+                    ? const Color(0xFF64748B)
+                    : const Color(0xFFF59E0B)),
             height: 3,
           ),
         ),
@@ -483,7 +537,9 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                               shape: BoxShape.circle,
                               color: isRejected
                                   ? const Color(0xFFFEF2F2)
-                                  : const Color(0xFFEAF3FF),
+                                  : (isDeactivated
+                                      ? const Color(0xFFF1F5F9)
+                                      : const Color(0xFFEAF3FF)),
                             ),
                             child: Center(
                               child: Container(
@@ -495,14 +551,18 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                                   border: Border.all(
                                     color: isRejected
                                         ? const Color(0xFFFCA5A5)
-                                        : const Color(0xFFBAE6FD),
+                                        : (isDeactivated
+                                            ? const Color(0xFFCBD5E1)
+                                            : const Color(0xFFBAE6FD)),
                                     width: 2,
                                   ),
                                   boxShadow: [
                                     BoxShadow(
                                       color: (isRejected
                                               ? AppColors.error
-                                              : AppColors.primary)
+                                              : (isDeactivated
+                                                  ? const Color(0xFF475569)
+                                                  : AppColors.primary))
                                           .withValues(alpha: 0.12),
                                       blurRadius: 14,
                                       offset: const Offset(0, 4),
@@ -512,11 +572,15 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                                 child: Icon(
                                   isRejected
                                       ? Icons.gpp_bad_rounded
-                                      : Icons.verified_user_outlined,
+                                      : (isDeactivated
+                                          ? Icons.block_rounded
+                                          : Icons.verified_user_outlined),
                                   size: 36,
                                   color: isRejected
                                       ? AppColors.error
-                                      : const Color(0xFF0066B2),
+                                      : (isDeactivated
+                                          ? const Color(0xFF475569)
+                                          : const Color(0xFF0066B2)),
                                 ),
                               ),
                             ),
@@ -525,14 +589,17 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                           const SizedBox(height: 16),
 
                           // 3-Node Visual Pipeline Indicator (Vector Icons Only)
-                          _buildVisualStatusPipeline(isRejected: isRejected),
-
-                          const SizedBox(height: 18),
+                          if (!isDeactivated) ...[
+                            _buildVisualStatusPipeline(isRejected: isRejected),
+                            const SizedBox(height: 18),
+                          ],
 
                           Text(
                             isRejected
                                 ? 'Verifikasi Akun Ditolak'
-                                : 'Menunggu Verifikasi Admin',
+                                : (isDeactivated
+                                    ? 'Akun Mitra Dinonaktifkan'
+                                    : 'Menunggu Verifikasi Admin'),
                             textAlign: TextAlign.center,
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 21,
@@ -547,7 +614,9 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                           Text(
                             isRejected
                                 ? 'Pengajuan pendaftaran akun teknisi Anda memerlukan perbaikan data atau dokumen sebelum dapat disetujui Admin.'
-                                : 'Halo $_resolvedName, berkas KTP dan kompetensi Anda sedang ditinjau oleh tim Admin AcPair.',
+                                : (isDeactivated
+                                    ? 'Halo $_resolvedName, akun mitra teknisi Anda saat ini sedang dinonaktifkan oleh Admin AcPair sehingga belum dapat mengaktifkan status Online maupun menerima pesanan.'
+                                    : 'Halo $_resolvedName, berkas KTP dan kompetensi Anda sedang ditinjau oleh tim Admin AcPair.'),
                             textAlign: TextAlign.center,
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 13.5,
@@ -663,7 +732,7 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
 
                     const SizedBox(height: 16),
 
-                    // 2. Panduan Tindak Lanjut (Disesuaikan antara Ditolak vs Menunggu)
+                    // 2. Panduan Tindak Lanjut (Disesuaikan antara Ditolak, Nonaktif, vs Menunggu)
                     if (isRejected)
                       Container(
                         width: double.infinity,
@@ -737,6 +806,79 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                               subtitle:
                                   'Tekan tombol "Perbaiki & Ajukan Ulang" di bawah. Setelah dikirim, status akan kembali menjadi Menunggu Verifikasi Admin.',
                               isRejected: true,
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (isDeactivated)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: Colors.white, width: 1),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF0F172A)
+                                  .withValues(alpha: 0.05),
+                              blurRadius: 28,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.power_off_rounded,
+                                    size: 19,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Informasi Penonaktifan Akun Mitra',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF0F172A),
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            _buildInfoRow(
+                              icon: Icons.power_settings_new_rounded,
+                              title: 'Status Online & Penerimaan Order Dikunci',
+                              subtitle:
+                                  'Selama status ketersediaan akun Anda "nonaktif", sakelar Online dan daftar pesanan masuk tidak dapat diakses.',
+                            ),
+                            const SizedBox(height: 10),
+                            _buildInfoRow(
+                              icon: Icons.support_agent_rounded,
+                              title: 'Hubungi Admin / Dispatcher AcPair',
+                              subtitle:
+                                  'Silakan hubungi Admin Operasional AcPair untuk mengaktifkan kembali status kemitraan akun Anda.',
+                            ),
+                            const SizedBox(height: 10),
+                            _buildInfoRow(
+                              icon: Icons.sync_rounded,
+                              title: 'Periksa Kembali dengan Tombol Cek Status',
+                              subtitle:
+                                  'Setelah Admin mengaktifkan kembali akun Anda, tekan tombol "Cek Status" di bawah untuk masuk ke Beranda.',
                             ),
                           ],
                         ),

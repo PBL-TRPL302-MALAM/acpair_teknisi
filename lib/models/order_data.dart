@@ -32,9 +32,15 @@ class TechnicianAccount {
     this.longitude,
   });
 
-  bool get isOnline => statusKetersediaan.toLowerCase() == 'online';
+  bool get isOnline => statusKetersediaan.trim().toLowerCase() == 'online';
+
+  bool get isDeactivated {
+    final String s = statusKetersediaan.trim().toLowerCase();
+    return s == 'nonaktif' || s == 'non_aktif' || s == 'inactive' || s == 'suspended';
+  }
 
   set isOnline(bool value) {
+    if (isDeactivated && value) return;
     statusKetersediaan = value ? 'online' : 'offline';
   }
 
@@ -1201,6 +1207,7 @@ class OrderState extends ChangeNotifier {
 
   bool get hasIncomingOrder => pesananTersedia.isNotEmpty;
   bool get hasActiveOrder => pesananAktif.isNotEmpty;
+  bool get isDeactivated => technician.isDeactivated;
   int get completedCount => jumlahSelesai;
   int get inProgressCount => jumlahProses;
   int get totalOrdersToday => jumlahPesananMasuk;
@@ -1213,6 +1220,11 @@ class OrderState extends ChangeNotifier {
   }
 
   void toggleOnline(bool value) {
+    if (technician.isDeactivated) {
+      isOnline = false;
+      notifyListeners();
+      return;
+    }
     isOnline = value;
     technician.isOnline = value;
     notifyListeners();

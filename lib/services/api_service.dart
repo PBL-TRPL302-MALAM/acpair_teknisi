@@ -235,6 +235,25 @@ class ApiService {
     }
   }
 
+  static bool isDeactivatedAvailability(dynamic rawAvailability, {String? rawMessage}) {
+    final String s = (rawAvailability ?? '').toString().trim().toLowerCase();
+    if (s == 'nonaktif' ||
+        s == 'non_aktif' ||
+        s == 'inactive' ||
+        s == 'dinonaktifkan' ||
+        s == 'suspended') {
+      return true;
+    }
+    final String msg = (rawMessage ?? '').toString().trim().toLowerCase();
+    if (msg.contains('dinonaktifkan') ||
+        msg.contains('status nonaktif') ||
+        msg.contains('akun nonaktif') ||
+        msg.contains('sedang nonaktif')) {
+      return true;
+    }
+    return false;
+  }
+
   static String normalizeVerificationStatus(dynamic rawStatus, {String? rawMessage}) {
     final String s = (rawStatus ?? '').toString().trim().toLowerCase();
     if (s == 'disetujui' ||
@@ -394,6 +413,45 @@ class ApiService {
       final bool isHttpSuccess = response.statusCode >= 200 &&
           response.statusCode < 300 &&
           body['success'] == true;
+
+      final bool isNonaktif = isDeactivatedAvailability(
+        statusKetersediaan,
+        rawMessage: extractedMessage,
+      );
+
+      // Jika akun teknisi sedang berstatus nonaktif (status_ketersediaan == 'nonaktif')
+      if (isNonaktif && normalizedVerifikasi != 'menunggu' && normalizedVerifikasi != 'ditolak') {
+        final String rawToken = (body['token'] ??
+                body['access_token'] ??
+                dataMap['token'] ??
+                dataMap['access_token'] ??
+                '')
+            .toString()
+            .trim();
+
+        return ApiResponse(
+          success: true,
+          message: extractedMessage.isNotEmpty
+              ? extractedMessage
+              : 'Akun mitra teknisi Anda sedang dinonaktifkan oleh Admin.',
+          data: {
+            'token': rawToken,
+            'id': id,
+            'nama': nama,
+            'no_telepon': savedPhone,
+            'pin': pin.trim(),
+            'status_verifikasi': normalizedVerifikasi.isNotEmpty
+                ? normalizedVerifikasi
+                : 'disetujui',
+            'status_ketersediaan': 'nonaktif',
+            'domisili_kota': domisiliKota,
+            'kompetensi': kompetensi,
+            'rating_rata': ratingRata,
+            'catatan_verifikasi': catatanVerifikasi,
+          },
+          statusCode: response.statusCode,
+        );
+      }
 
       // Jika kredensial valid namun status verifikasi masih 'menunggu' (baik HTTP 200 maupun 403)
       if (normalizedVerifikasi == 'menunggu') {
@@ -606,7 +664,10 @@ class ApiService {
       );
       final String verifStatus =
           (loginRes.data?['status_verifikasi'] ?? '').toString().toLowerCase();
-      if (verifStatus == 'disetujui' ||
+      final String availStatus =
+          (loginRes.data?['status_ketersediaan'] ?? '').toString().toLowerCase();
+      if (availStatus == 'nonaktif' ||
+          verifStatus == 'disetujui' ||
           verifStatus == 'menunggu' ||
           verifStatus == 'ditolak') {
         return loginRes;
@@ -648,14 +709,21 @@ class ApiService {
             rawStatus,
             rawMessage: msg,
           );
-          if (status.isEmpty) continue;
+          final String statusKetersediaan =
+              (tekMap['status_ketersediaan'] ?? 'offline').toString();
+          final bool isNonaktif = isDeactivatedAvailability(
+            statusKetersediaan,
+            rawMessage: msg,
+          );
+          final String resolvedStatusVerif = status.isNotEmpty
+              ? status
+              : (isNonaktif ? 'disetujui' : '');
+          if (resolvedStatusVerif.isEmpty) continue;
 
           final String nama =
               (tekMap['nama'] ?? tekMap['name'] ?? 'Teknisi').toString();
           final String phone =
               (tekMap['no_telepon'] ?? tekMap['phone'] ?? cleanPhone).toString();
-          final String statusKetersediaan =
-              (tekMap['status_ketersediaan'] ?? 'offline').toString();
           final String domisiliKota =
               (tekMap['domisili_kota'] ?? '').toString();
           final String kompetensi = (tekMap['kompetensi'] ?? '').toString();
@@ -670,7 +738,7 @@ class ApiService {
               .toString()
               .trim();
 
-          if (status == 'disetujui') {
+          if (resolvedStatusVerif == 'disetujui' && !isNonaktif) {
             final String resolvedToken = (token != null && token.isNotEmpty)
                 ? token
                 : 'teknisi_session_$teknisiId';
@@ -687,21 +755,23 @@ class ApiService {
           }
 
           return ApiResponse(
-            success: status != 'ditolak',
+            success: resolvedStatusVerif != 'ditolak',
             message: msg.isNotEmpty
                 ? msg
-                : (status == 'disetujui'
-                    ? 'Akun teknisi Anda telah disetujui oleh Admin!'
-                    : (status == 'ditolak'
-                        ? 'Verifikasi akun teknisi ditolak oleh Admin.'
-                        : 'Akun Anda masih menunggu verifikasi Admin.')),
+                : (isNonaktif
+                    ? 'Akun mitra teknisi Anda sedang dinonaktifkan oleh Admin.'
+                    : (resolvedStatusVerif == 'disetujui'
+                        ? 'Akun teknisi Anda telah disetujui oleh Admin!'
+                        : (resolvedStatusVerif == 'ditolak'
+                            ? 'Verifikasi akun teknisi ditolak oleh Admin.'
+                            : 'Akun Anda masih menunggu verifikasi Admin.'))),
             data: {
               'id': teknisiId,
               'token': token ?? 'teknisi_session_$teknisiId',
               'nama': nama,
               'no_telepon': phone,
-              'status_verifikasi': status,
-              'status_ketersediaan': statusKetersediaan,
+              'status_verifikasi': resolvedStatusVerif,
+              'status_ketersediaan': isNonaktif ? 'nonaktif' : statusKetersediaan,
               'domisili_kota': domisiliKota,
               'kompetensi': kompetensi,
               'rating_rata': ratingRata,
@@ -2494,7 +2564,7 @@ class ApiService {
     } catch (_) {}
   }
 
-  /// Mengecek apakah sesi masuk teknisi (`token` serta `id` / `user_id`) sudah ada, tidak kosong, dan bukan status menunggu/ditolak
+  /// Mengecek apakah sesi masuk teknisi (`token` serta `id` / `user_id`) sudah ada, tidak kosong, dan bukan status menunggu/ditolak/nonaktif
   static Future<bool> hasActiveSession() async {
     final prefs = await SharedPreferences.getInstance();
     final String token = (prefs.getString('token') ?? '').trim();
@@ -2503,7 +2573,9 @@ class ApiService {
     final String idStr = (rawId?.toString() ?? '').trim();
     final String verif =
         (prefs.getString('status_verifikasi') ?? 'disetujui').trim().toLowerCase();
-    if (verif == 'menunggu' || verif == 'ditolak') {
+    final String avail =
+        (prefs.getString('status_ketersediaan') ?? 'offline').trim().toLowerCase();
+    if (verif == 'menunggu' || verif == 'ditolak' || isDeactivatedAvailability(avail)) {
       return false;
     }
     return token.isNotEmpty && (id > 0 || (idStr.isNotEmpty && idStr != '0'));

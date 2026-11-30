@@ -108,6 +108,76 @@ class _LoginScreenState extends State<LoginScreen> {
           (sessionData['domisili_kota'] ?? '').toString().trim();
       final String kompetensi =
           (sessionData['kompetensi'] ?? '').toString().trim();
+      final String statusKetersediaan =
+          (sessionData['status_ketersediaan'] ?? '').toString().trim().toLowerCase();
+      final bool isDeactivated = ApiService.isDeactivatedAvailability(
+        statusKetersediaan,
+        rawMessage: result.message,
+      );
+
+      // 0. Jika akun teknisi berstatus nonaktif (status_ketersediaan == 'nonaktif')
+      if (isDeactivated &&
+          statusVerifikasi != 'menunggu' &&
+          statusVerifikasi != 'ditolak') {
+        OrderState().setPendingVerificationSession(
+          id: techId,
+          name: techName,
+          phone: techPhone,
+          pin: pin,
+          token: (sessionData['token'] ?? '').toString(),
+          statusVerifikasi: 'nonaktif',
+          catatanVerifikasi: catatanVerifikasi.isNotEmpty
+              ? catatanVerifikasi
+              : result.message,
+          domisiliKota: domisiliKota,
+          kompetensi: kompetensi,
+        );
+
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.block_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    result.message.isNotEmpty
+                        ? result.message
+                        : 'Akun mitra teknisi Anda sedang dinonaktifkan oleh Admin.',
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF475569),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => VerificationWaitingScreen(
+              teknisiId: techId,
+              nama: techName,
+              noTelepon: techPhone,
+              pin: pin,
+              token: (sessionData['token'] ?? '').toString(),
+              domisiliKota: domisiliKota,
+              kompetensi: kompetensi,
+              initialStatus: 'nonaktif',
+              initialNote: catatanVerifikasi.isNotEmpty
+                  ? catatanVerifikasi
+                  : result.message,
+            ),
+          ),
+        );
+        return;
+      }
 
       // 1. Jika status verifikasi masih 'menunggu', simpan kredensial sementara & arahkan ke Waiting Room
       if (statusVerifikasi == 'menunggu') {

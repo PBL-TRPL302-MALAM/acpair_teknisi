@@ -498,8 +498,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
   // ===================== TAB 0: PESANAN =====================
   Widget _buildOrdersTab() {
     final bool isOnline = _orderState.isOnline;
+    final bool isDeactivated = _orderState.isDeactivated;
     final List<OrderModel> availableOrders =
-        isOnline ? _orderState.pesananTersedia : const <OrderModel>[];
+        (isOnline && !isDeactivated) ? _orderState.pesananTersedia : const <OrderModel>[];
     final List<OrderModel> activeOrders = _orderState.pesananAktif;
 
     return ListView(
@@ -553,21 +554,27 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: isOnline
-                            ? const Color(0xFFE3F0FF)
-                            : const Color(0xFFF1F5F9),
+                        color: isDeactivated
+                            ? const Color(0xFFFEF2F2)
+                            : (isOnline
+                                ? const Color(0xFFE3F0FF)
+                                : const Color(0xFFF1F5F9)),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        isOnline
-                            ? '${availableOrders.length} Baru'
-                            : 'Mode Istirahat',
+                        isDeactivated
+                            ? 'Akun Nonaktif'
+                            : (isOnline
+                                ? '${availableOrders.length} Baru'
+                                : 'Mode Istirahat'),
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: isOnline
-                              ? const Color(0xFF005BB5)
-                              : const Color(0xFF64748B),
+                          color: isDeactivated
+                              ? AppColors.error
+                              : (isOnline
+                                  ? const Color(0xFF005BB5)
+                                  : const Color(0xFF64748B)),
                         ),
                       ),
                     ),
@@ -667,12 +674,16 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
   }
 
   Widget _buildOfflineIncomingCard() {
+    final bool isDeactivated = _orderState.isDeactivated;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 1.2),
+        border: Border.all(
+          color: isDeactivated ? const Color(0xFFFECACA) : Colors.white,
+          width: 1.2,
+        ),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF0F172A).withValues(alpha: 0.04),
@@ -688,12 +699,16 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
             width: 46,
             height: 46,
             decoration: BoxDecoration(
-              color: const Color(0xFFEEF3F9),
+              color: isDeactivated
+                  ? const Color(0xFFFEF2F2)
+                  : const Color(0xFFEEF3F9),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Icon(
-              Icons.power_settings_new_rounded,
-              color: Color(0xFF475569),
+            child: Icon(
+              isDeactivated
+                  ? Icons.block_rounded
+                  : Icons.power_settings_new_rounded,
+              color: isDeactivated ? AppColors.error : const Color(0xFF475569),
               size: 22,
             ),
           ),
@@ -703,7 +718,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Anda Sedang dalam Mode Istirahat (Offline)',
+                  isDeactivated
+                      ? 'Akun Mitra Sedang Dinonaktifkan'
+                      : 'Anda Sedang dalam Mode Istirahat (Offline)',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
@@ -712,7 +729,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Daftar pesanan masuk disembunyikan saat status Offline. Aktifkan tombol power (Online) di Beranda untuk melihat dan menerima pesanan baru.',
+                  isDeactivated
+                      ? 'Akun Anda sedang berstatus nonaktif oleh Admin sehingga daftar pesanan masuk disembunyikan dan Anda belum dapat menerima pesanan.'
+                      : 'Daftar pesanan masuk disembunyikan saat status Offline. Aktifkan tombol power (Online) di Beranda untuk melihat dan menerima pesanan baru.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
