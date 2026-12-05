@@ -68,13 +68,18 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   }
 
   Future<void> _syncGpsPosition() async {
+    final bool hadCoords = _orderState.technician.latitude != null &&
+        _orderState.technician.longitude != null;
     final int? activeOrderId = _orderState.pesananAktif.isNotEmpty
         ? _orderState.pesananAktif.first.orderId
         : null;
-    await LocationService.getCurrentTechnicianPosition(
+    final GeoPoint? point = await LocationService.getCurrentTechnicianPosition(
       activeOrderId: activeOrderId,
       syncToBackend: _orderState.isOnline || activeOrderId != null,
     );
+    if (mounted && !hadCoords && point != null && point.isValid && _orderState.isOnline) {
+      await _fetchDashboard(showLoading: false);
+    }
   }
 
   Future<void> _initAndLoadDashboard() async {

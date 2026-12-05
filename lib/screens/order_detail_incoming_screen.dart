@@ -29,6 +29,8 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
   String _locationSource = 'gps';
   bool _isRefreshingGps = false;
   bool _isAccepting = false;
+  double? _routeDistanceKm;
+  int? _routeEtaMinutes;
 
   OrderModel get _order =>
       _freshOrder ?? widget.order ?? _orderState.incomingOrder;
@@ -39,15 +41,31 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
   double? get _customerLat => _order.latitude;
   double? get _customerLng => _order.longitude;
 
-  String get _distanceLabel => _order.formattedDistanceKm(
-        techLat: _resolvedTechLat,
-        techLng: _resolvedTechLng,
-      );
+  String get _distanceLabel {
+    if (_routeDistanceKm != null && _routeDistanceKm! > 0) {
+      return '${_routeDistanceKm!.toStringAsFixed(1)} km';
+    }
+    return _order.formattedDistanceKm(
+      techLat: _resolvedTechLat,
+      techLng: _resolvedTechLng,
+    );
+  }
 
-  String get _etaLabel => _order.formattedEta(
-        techLat: _resolvedTechLat,
-        techLng: _resolvedTechLng,
-      );
+  String get _etaLabel {
+    if (_routeEtaMinutes != null && _routeEtaMinutes! > 0) {
+      final int mins = _routeEtaMinutes!;
+      if (mins >= 60) {
+        final int hours = mins ~/ 60;
+        final int remMins = mins % 60;
+        return remMins > 0 ? '±${hours}j ${remMins}m' : '±$hours jam';
+      }
+      return '±$mins mnt';
+    }
+    return _order.formattedEta(
+      techLat: _resolvedTechLat,
+      techLng: _resolvedTechLng,
+    );
+  }
 
   @override
   void initState() {
@@ -83,6 +101,25 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
     final res = await ApiService.getOrderDetail(orderId: oid);
     if (!mounted || !res.success || res.data == null) return;
     final parsed = OrderModel.fromJson(res.data!);
+
+    if (parsed.normalizedStatus.isNotEmpty &&
+        parsed.normalizedStatus != 'menunggu_teknisi' &&
+        parsed.normalizedStatus != 'pending') {
+      final int? teknisiId =
+          _orderState.technician.id > 0 ? _orderState.technician.id : null;
+      final dashRes = await ApiService.getDashboard(teknisiId: teknisiId);
+      if (dashRes.success && dashRes.data != null) {
+        _orderState.applyDashboardData(dashRes.data!);
+      }
+      if (!mounted) return;
+      _showSnackBar(
+        'Pesanan ${parsed.id} sudah diambil oleh teknisi lain.',
+        isError: true,
+      );
+      Navigator.pop(context, 'taken');
+      return;
+    }
+
     setState(() {
       _freshOrder = parsed;
     });
@@ -185,6 +222,20 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
 
       if (!result.success) {
         _showSnackBar(result.message, isError: true);
+        if (result.statusCode == 409 || result.statusCode == 404) {
+          final int? teknisiId =
+              _orderState.technician.id > 0 ? _orderState.technician.id : null;
+          final dashRes = await ApiService.getDashboard(teknisiId: teknisiId);
+          if (dashRes.success && dashRes.data != null) {
+            _orderState.applyDashboardData(dashRes.data!);
+          }
+          final bool stillAvailable = _orderState.pesananTersedia.any(
+            (o) => o.orderId == order.orderId,
+          );
+          if (mounted && !stillAvailable) {
+            Navigator.pop(context, 'taken');
+          }
+        }
         return;
       }
 
@@ -393,6 +444,13 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
                   techLabel: 'Posisi Anda',
                   customerLabel: order.customerName,
                   height: 245,
+                  onRouteCalculated: (distKm, etaMin) {
+                    if (!mounted) return;
+                    setState(() {
+                      _routeDistanceKm = distKm;
+                      _routeEtaMinutes = etaMin;
+                    });
+                  },
                 ),
 
                 // Top Floating Pill: Jarak Asli & ETA

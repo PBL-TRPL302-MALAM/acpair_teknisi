@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import '../theme/app_colors.dart';
 
 /// Widget peta interaktif asli berbasis ubin peta jalan OpenStreetMap (OSM)
@@ -17,6 +21,7 @@ class InteractiveRouteMap extends StatefulWidget {
   final double height;
   final double initialZoom;
   final bool interactive;
+  final void Function(double distanceKm, int etaMinutes)? onRouteCalculated;
 
   const InteractiveRouteMap({
     super.key,
@@ -29,6 +34,7 @@ class InteractiveRouteMap extends StatefulWidget {
     this.height = 240,
     this.initialZoom = 14.0,
     this.interactive = true,
+    this.onRouteCalculated,
   });
 
   @override
@@ -42,6 +48,9 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
   bool _userPanned = false;
   Offset? _lastFocalPoint;
   double? _scaleStartZoom;
+  List<({double lat, double lng})> _routePoints = const [];
+  String? _lastRouteKey;
+  int _routeRequestToken = 0;
 
   bool get _hasTech =>
       widget.techLat != null &&
@@ -66,6 +75,7 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
     _centerLat = -6.200000;
     _centerLng = 106.816666;
     _recalculateBounds(forceFit: true);
+    _fetchOsrmRouteIfNeeded();
   }
 
   @override
@@ -75,8 +85,110 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
         oldWidget.techLng != widget.techLng ||
         oldWidget.customerLat != widget.customerLat ||
         oldWidget.customerLng != widget.customerLng;
-    if (coordsChanged && !_userPanned) {
-      _recalculateBounds(forceFit: true);
+    if (coordsChanged) {
+      if (!_userPanned) {
+        _recalculateBounds(forceFit: true);
+      }
+      _fetchOsrmRouteIfNeeded();
+    }
+  }
+
+  Future<void> _fetchOsrmRouteIfNeeded() async {
+    if (!_hasTech || !_hasCust) {
+      if (_routePoints.isNotEmpty && mounted) {
+        setState(() {
+          _routePoints = const [];
+          _lastRouteKey = null;
+        });
+      }
+      return;
+    }
+
+    final double tLat = widget.techLat!;
+    final double tLng = widget.techLng!;
+    final double cLat = widget.customerLat!;
+    final double cLng = widget.customerLng!;
+
+    final String routeKey =
+        '${tLat.toStringAsFixed(4)},${tLng.toStringAsFixed(4)}->'
+        '${cLat.toStringAsFixed(4)},${cLng.toStringAsFixed(4)}';
+    if (routeKey == _lastRouteKey) return;
+    _lastRouteKey = routeKey;
+
+    final int requestToken = ++_routeRequestToken;
+    final Uri uri = Uri.parse(
+      'https://router.project-osrm.org/route/v1/driving/'
+      '$tLng,$tLat;$cLng,$cLat?overview=full&geometries=geojson',
+    );
+
+    try {
+      final response = await http.get(
+        uri,
+        headers: const {
+          'Accept': 'application/json',
+          'User-Agent': 'AcPairTeknisiApp/1.0',
+        },
+      ).timeout(const Duration(seconds: 6));
+
+      if (!mounted || requestToken != _routeRequestToken) return;
+      if (response.statusCode < 200 || response.statusCode >= 300) return;
+
+      final dynamic decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return;
+      final dynamic routes = decoded['routes'];
+      if (routes is! List || routes.isEmpty) return;
+      final dynamic firstRoute = routes.first;
+      if (firstRoute is! Map) return;
+
+      final dynamic geometry = firstRoute['geometry'];
+      if (geometry is! Map) return;
+      final dynamic coords = geometry['coordinates'];
+      if (coords is! List || coords.length < 2) return;
+
+      final List<({double lat, double lng})> parsedPoints =
+          <({double lat, double lng})>[];
+      for (final item in coords) {
+        if (item is List && item.length >= 2) {
+          final num? lngNum = item[0] is num
+              ? item[0] as num
+              : num.tryParse(item[0].toString());
+          final num? latNum = item[1] is num
+              ? item[1] as num
+              : num.tryParse(item[1].toString());
+          if (latNum != null && lngNum != null) {
+            parsedPoints.add((
+              lat: latNum.toDouble(),
+              lng: lngNum.toDouble(),
+            ));
+          }
+        }
+      }
+
+      if (parsedPoints.length < 2) return;
+
+      final num? rawDistanceMeters = firstRoute['distance'] is num
+          ? firstRoute['distance'] as num
+          : num.tryParse('${firstRoute['distance'] ?? ''}');
+      final num? rawDurationSec = firstRoute['duration'] is num
+          ? firstRoute['duration'] as num
+          : num.tryParse('${firstRoute['duration'] ?? ''}');
+
+      if (!mounted || requestToken != _routeRequestToken) return;
+      setState(() {
+        _routePoints = parsedPoints;
+        if (!_userPanned) {
+          _recalculateBounds(forceFit: true);
+        }
+      });
+
+      if (rawDistanceMeters != null && rawDurationSec != null) {
+        final double distKm =
+            math.max(0.1, double.parse((rawDistanceMeters / 1000.0).toStringAsFixed(1)));
+        final int etaMin = math.max(1, (rawDurationSec / 60.0).ceil());
+        widget.onRouteCalculated?.call(distKm, etaMin);
+      }
+    } catch (_) {
+      // Fallback aman: tetap gunakan garis penghubung langsung bila OSRM gagal/timeout
     }
   }
 
@@ -221,6 +333,11 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
                   size,
                 )
               : null;
+          final List<Offset> routeOffsets = _routePoints.length >= 2
+              ? _routePoints
+                  .map((p) => _latLngToViewport(p.lat, p.lng, size))
+                  .toList(growable: false)
+              : const <Offset>[];
 
           return GestureDetector(
             onScaleStart: _handleScaleStart,
@@ -246,6 +363,7 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
                           painter: _LiveRouteLinePainter(
                             start: techOffset,
                             end: custOffset,
+                            routeOffsets: routeOffsets,
                           ),
                         ),
                       ),
@@ -557,10 +675,12 @@ class _MapGridFallbackPainter extends CustomPainter {
 class _LiveRouteLinePainter extends CustomPainter {
   final Offset start;
   final Offset end;
+  final List<Offset> routeOffsets;
 
   const _LiveRouteLinePainter({
     required this.start,
     required this.end,
+    this.routeOffsets = const <Offset>[],
   });
 
   @override
@@ -569,22 +689,31 @@ class _LiveRouteLinePainter extends CustomPainter {
       ..color = AppColors.primary.withValues(alpha: 0.25)
       ..strokeWidth = 9
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
 
     final Paint linePaint = Paint()
       ..color = AppColors.primary
       ..strokeWidth = 4.5
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
 
-    final Offset mid = Offset(
-      (start.dx + end.dx) / 2.0,
-      math.min(start.dy, end.dy) - 18.0,
-    );
-
-    final Path path = Path()
-      ..moveTo(start.dx, start.dy)
-      ..quadraticBezierTo(mid.dx, mid.dy, end.dx, end.dy);
+    final Path path = Path();
+    if (routeOffsets.length >= 2) {
+      path.moveTo(routeOffsets.first.dx, routeOffsets.first.dy);
+      for (int i = 1; i < routeOffsets.length; i++) {
+        path.lineTo(routeOffsets[i].dx, routeOffsets[i].dy);
+      }
+    } else {
+      final Offset mid = Offset(
+        (start.dx + end.dx) / 2.0,
+        math.min(start.dy, end.dy) - 18.0,
+      );
+      path
+        ..moveTo(start.dx, start.dy)
+        ..quadraticBezierTo(mid.dx, mid.dy, end.dx, end.dy);
+    }
 
     canvas.drawPath(path, haloPaint);
     canvas.drawPath(path, linePaint);
@@ -592,6 +721,8 @@ class _LiveRouteLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LiveRouteLinePainter oldDelegate) {
-    return oldDelegate.start != start || oldDelegate.end != end;
+    return oldDelegate.start != start ||
+        oldDelegate.end != end ||
+        !listEquals(oldDelegate.routeOffsets, routeOffsets);
   }
 }

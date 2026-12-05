@@ -87,15 +87,38 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
     final int? teknisiId =
         _orderState.technician.id > 0 ? _orderState.technician.id : null;
     final results = await Future.wait([
+      ApiService.getTechnicianProfile(teknisiId: teknisiId),
       ApiService.getDashboard(teknisiId: teknisiId),
       ApiService.getTechnicianRating(teknisiId: teknisiId),
     ]);
 
     if (!mounted) return;
 
-    final dashRes = results[0];
-    final ratingRes = results[1];
+    final profileRes = results[0];
+    final dashRes = results[1];
+    final ratingRes = results[2];
 
+    if (profileRes.success && profileRes.data != null) {
+      final p = profileRes.data!;
+      _orderState.updateTechnicianSession(
+        id: (p['id'] is int)
+            ? p['id'] as int
+            : int.tryParse('${p['id'] ?? 0}') ?? _orderState.technician.id,
+        name: (p['nama'] ?? _orderState.technician.name).toString(),
+        phone: (p['no_telepon'] ?? _orderState.technician.phone).toString(),
+        statusVerifikasi:
+            (p['status_verifikasi'] ?? _orderState.technician.statusVerifikasi)
+                .toString(),
+        statusKetersediaan: (p['status_ketersediaan'] ??
+                _orderState.technician.statusKetersediaan)
+            .toString(),
+        domisiliKota: (p['domisili_kota'] ?? '').toString(),
+        kompetensi: (p['kompetensi'] ?? '').toString(),
+        ratingRata: (p['rating_rata'] is num)
+            ? (p['rating_rata'] as num).toDouble()
+            : double.tryParse('${p['rating_rata'] ?? ''}'),
+      );
+    }
     if (dashRes.success && dashRes.data != null) {
       _orderState.applyDashboardData(dashRes.data!);
     }
@@ -103,7 +126,7 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
       _orderState.applyHistoryAndRatingData(ratingData: ratingRes.data);
     }
 
-    if (dashRes.success || ratingRes.success) {
+    if (profileRes.success || dashRes.success || ratingRes.success) {
       setState(() {
         _isLoading = false;
         _errorMessage = null;
@@ -1137,6 +1160,7 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
     if (successMessage != null && mounted) {
       setState(() {});
       _showFeatureInfoSnackBar(successMessage, isSuccess: true);
+      await _fetchProfileData(showLoading: false);
     }
   }
 

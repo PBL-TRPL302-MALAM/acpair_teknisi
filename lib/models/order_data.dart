@@ -343,6 +343,8 @@ class OrderModel {
   final String serviceTitle;
   final String address;
   final String distance;
+  final double? jarakKm;
+  final int? etaMenit;
   final String time;
   final String price;
   final double totalBiaya;
@@ -376,6 +378,8 @@ class OrderModel {
     required this.serviceTitle,
     required this.address,
     this.distance = '',
+    this.jarakKm,
+    this.etaMenit,
     required this.time,
     required this.price,
     this.totalBiaya = 0,
@@ -816,7 +820,8 @@ class OrderModel {
             .toString()
             .trim();
 
-    final dynamic rawTime = json['jadwal_servis'] ??
+    final dynamic rawTime = json['jadwal'] ??
+        json['jadwal_servis'] ??
         json['waktu_servis'] ??
         json['tanggal_servis'] ??
         json['scheduled_at'] ??
@@ -876,7 +881,12 @@ class OrderModel {
         .trim();
 
     final String merkAc =
-        (_firstNonEmpty([json['merk_ac'], json['merek_ac'], json['merk']]) ??
+        (_firstNonEmpty([
+                  json['merek'],
+                  json['merk_ac'],
+                  json['merek_ac'],
+                  json['merk'],
+                ]) ??
                 '')
             .toString()
             .trim();
@@ -897,10 +907,21 @@ class OrderModel {
       kapasitasPk,
     ].where((s) => s.isNotEmpty).join(' • ');
 
+    final Map<String, dynamic>? ratingMap =
+        json['rating'] is Map<String, dynamic>
+            ? json['rating'] as Map<String, dynamic>
+            : (json['rating'] is Map
+                ? Map<String, dynamic>.from(json['rating'] as Map)
+                : null);
+
     final dynamic rawRating = ulasanMap?['rating'] ??
         ulasanMap?['skor'] ??
-        json['rating'] ??
+        ratingMap?['skor'] ??
+        ratingMap?['rating'] ??
         json['skor'] ??
+        (json['rating'] is num || json['rating'] is String
+            ? json['rating']
+            : null) ??
         json['nilai_rating'];
     final double? parsedRating =
         rawRating != null ? _parseDouble(rawRating, fallback: 0.0) : null;
@@ -911,6 +932,9 @@ class OrderModel {
               ulasanMap?['komentar'],
               ulasanMap?['ulasan'],
               ulasanMap?['review'],
+              ratingMap?['ulasan'],
+              ratingMap?['komentar'],
+              ratingMap?['review'],
               json['ulasan'] is String ? json['ulasan'] : null,
               json['komentar'],
               json['review'],
@@ -940,6 +964,30 @@ class OrderModel {
       ),
     ];
 
+    final dynamic rawJarakKm = json['jarak_km'] ?? json['distance_km'];
+    final double? parsedJarakKm = rawJarakKm != null
+        ? _parseDouble(rawJarakKm, fallback: -1.0)
+        : null;
+    final double? validJarakKm =
+        (parsedJarakKm != null && parsedJarakKm >= 0) ? parsedJarakKm : null;
+
+    final dynamic rawEtaMenit =
+        json['estimasi_eta_menit'] ?? json['eta_minutes'];
+    final int parsedEtaMenit =
+        rawEtaMenit != null ? _parseInt(rawEtaMenit, fallback: 0) : 0;
+    final int? validEtaMenit = parsedEtaMenit > 0 ? parsedEtaMenit : null;
+
+    final String resolvedDistanceStr = (_firstNonEmpty([
+              json['jarak'],
+              json['distance'],
+              validJarakKm != null
+                  ? '${validJarakKm.toStringAsFixed(1)} km'
+                  : null,
+            ]) ??
+            '')
+        .toString()
+        .trim();
+
     return OrderModel(
       orderId: parsedOrderId,
       id: displayId,
@@ -948,7 +996,9 @@ class OrderModel {
       customerPhone: customerPhone,
       serviceTitle: serviceTitle,
       address: address.isNotEmpty ? address : '-',
-      distance: (json['jarak'] ?? json['distance'] ?? '').toString().trim(),
+      distance: resolvedDistanceStr,
+      jarakKm: validJarakKm,
+      etaMenit: validEtaMenit,
       time: formatDateTimeDisplay(rawTime),
       price: formatRupiah(displayCost),
       totalBiaya: displayCost,
@@ -988,14 +1038,12 @@ class OrderModel {
         destLng != null &&
         !destLat.isNaN &&
         !destLng.isNaN &&
-        destLat.abs() > 0.0001 &&
-        destLng.abs() > 0.0001;
+        !(destLat.abs() <= 0.0001 && destLng.abs() <= 0.0001);
     final bool hasValidOrigin = originLat != null &&
         originLng != null &&
         !originLat.isNaN &&
         !originLng.isNaN &&
-        originLat.abs() > 0.0001 &&
-        originLng.abs() > 0.0001;
+        !(originLat.abs() <= 0.0001 && originLng.abs() <= 0.0001);
 
     if (hasValidOrigin && hasValidDest) {
       const double earthRadiusKm = 6371.0;
@@ -1014,11 +1062,16 @@ class OrderModel {
       return double.parse(straightKm.toStringAsFixed(1));
     }
 
+    if (jarakKm != null && !jarakKm!.isNaN && jarakKm! >= 0) {
+      return double.parse(jarakKm!.toStringAsFixed(1));
+    }
+
     if (distance.isNotEmpty) {
       final cleaned =
           distance.toLowerCase().replaceAll('km', '').replaceAll(',', '.').trim();
       final parsed = double.tryParse(cleaned);
-      if (parsed != null && parsed > 0) {
+      if (parsed != null && parsed >= 0) {
+        if (parsed < 0.05) return 0.1;
         return double.parse(parsed.toStringAsFixed(1));
       }
     }
@@ -1042,7 +1095,9 @@ class OrderModel {
       techLat: techLat,
       techLng: techLng,
     );
-    if (km == null) return null;
+    if (km == null) {
+      return etaMenit;
+    }
     // Kecepatan rata-rata kendaraan teknisi dalam kota ~25 km/jam (+2 menit persiapan)
     final int mins = ((km / 25.0) * 60.0).ceil() + 2;
     return mins < 2 ? 2 : mins;
@@ -1091,6 +1146,8 @@ class OrderModel {
       serviceTitle: serviceTitle,
       address: address,
       distance: distance,
+      jarakKm: jarakKm,
+      etaMenit: etaMenit,
       time: time,
       price: price,
       totalBiaya: totalBiaya,
@@ -1367,9 +1424,11 @@ class OrderState extends ChangeNotifier {
       technician.longitude = OrderModel._parseDouble(rawTechLng);
     }
 
-    final List<OrderModel> parsedTersedia = _parseOrderList(
-      data['pesanan_tersedia'],
-    ).where((o) => !isOrderRejectedLocally(o)).toList();
+    final List<OrderModel> parsedTersedia = (isOnline && technician.isApproved)
+        ? _parseOrderList(
+            data['pesanan_tersedia'],
+          ).where((o) => !isOrderRejectedLocally(o)).toList()
+        : <OrderModel>[];
     final List<OrderModel> parsedAktif = _parseOrderList(
       data['pesanan_aktif'],
     );

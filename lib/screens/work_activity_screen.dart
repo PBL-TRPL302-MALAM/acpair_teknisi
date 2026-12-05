@@ -1335,7 +1335,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                           ),
                         );
                         if (mounted) {
-                          await _fetchDashboard(showLoading: false);
+                          await _fetchHistoryAndRating(showLoading: false);
                         }
                       },
                       icon: const Icon(Icons.search_rounded, size: 16),
@@ -1979,7 +1979,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                           ),
                         );
                         if (mounted) {
-                          await _fetchDashboard(showLoading: false);
+                          await _fetchHistoryAndRating(showLoading: false);
                         }
                       },
                       icon: const Icon(
@@ -2066,7 +2066,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
             ),
           ),
           TextButton(
-            onPressed: () => _fetchDashboard(showLoading: true),
+            onPressed: () => _selectedTab == 1
+                ? _fetchHistoryAndRating(showLoading: true)
+                : _fetchDashboard(showLoading: true),
             child: const Text('Coba Lagi'),
           ),
         ],

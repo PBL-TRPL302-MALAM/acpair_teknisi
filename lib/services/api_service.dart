@@ -792,7 +792,7 @@ class ApiService {
   /// GET /teknisi/{id}/dashboard
   static Future<ApiResponse> getDashboard({int? teknisiId}) async {
     final prefs = await SharedPreferences.getInstance();
-    final int resolvedId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
     final String authToken = prefs.getString('token') ?? '';
 
     if (resolvedId <= 0) {
@@ -802,7 +802,25 @@ class ApiService {
       );
     }
 
-    final uri = Uri.parse('$baseUrl/teknisi/$resolvedId/dashboard');
+    final double? lastLat =
+        OrderState().technician.latitude ?? prefs.getDouble('last_latitude');
+    final double? lastLng =
+        OrderState().technician.longitude ?? prefs.getDouble('last_longitude');
+    final bool hasValidSavedCoord = lastLat != null &&
+        lastLng != null &&
+        !lastLat.isNaN &&
+        !lastLng.isNaN &&
+        lastLat.abs() > 0.0001 &&
+        lastLng.abs() > 0.0001;
+
+    final Uri uri = Uri.parse('$baseUrl/teknisi/$resolvedId/dashboard').replace(
+      queryParameters: hasValidSavedCoord
+          ? <String, String>{
+              'latitude': lastLat.toString(),
+              'longitude': lastLng.toString(),
+            }
+          : null,
+    );
 
     try {
       final response = await http
@@ -1064,7 +1082,7 @@ class ApiService {
   /// GET /teknisi/{id}/orders
   static Future<ApiResponse> getTechnicianOrders({int? teknisiId}) async {
     final prefs = await SharedPreferences.getInstance();
-    final int resolvedId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
     final String authToken = prefs.getString('token') ?? '';
 
     if (resolvedId <= 0) {
@@ -1141,7 +1159,7 @@ class ApiService {
   /// GET /teknisi/{id}/rating
   static Future<ApiResponse> getTechnicianRating({int? teknisiId}) async {
     final prefs = await SharedPreferences.getInstance();
-    final int resolvedId = teknisiId ?? prefs.getInt('id') ?? 0;
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
     final String authToken = prefs.getString('token') ?? '';
 
     if (resolvedId <= 0) {
@@ -1241,8 +1259,12 @@ class ApiService {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final String authToken = token ?? prefs.getString('token') ?? '';
-    final double? resolvedLat = latitude ?? prefs.getDouble('last_latitude');
-    final double? resolvedLng = longitude ?? prefs.getDouble('last_longitude');
+    final double? resolvedLat = latitude ??
+        OrderState().technician.latitude ??
+        prefs.getDouble('last_latitude');
+    final double? resolvedLng = longitude ??
+        OrderState().technician.longitude ??
+        prefs.getDouble('last_longitude');
     final uri = Uri.parse('$baseUrl/teknisi/$id/status');
 
     final Map<String, dynamic> payload = <String, dynamic>{
@@ -1292,6 +1314,117 @@ class ApiService {
           'Gagal memperbarui status (kode ${response.statusCode}).',
         ),
         data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
+  /// GET /teknisi/{id}/profil
+  static Future<ApiResponse> getTechnicianProfile({int? teknisiId}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (resolvedId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/teknisi/$resolvedId/profil');
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] != false;
+
+      if (!isSuccess) {
+        return ApiResponse(
+          success: false,
+          message: _extractErrorMessage(
+            body,
+            'Gagal memuat profil teknisi (kode ${response.statusCode}).',
+          ),
+          data: body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      final Map<String, dynamic> dataMap = _asMap(body['data']) ?? body;
+      final String nama = (dataMap['nama'] ?? prefs.getString('nama') ?? 'Teknisi')
+          .toString()
+          .trim();
+      final String noTelepon =
+          (dataMap['no_telepon'] ?? prefs.getString('no_telepon') ?? '')
+              .toString()
+              .trim();
+      final String domisiliKota =
+          (dataMap['domisili_kota'] ?? prefs.getString('domisili_kota') ?? '')
+              .toString()
+              .trim();
+      final String kompetensi =
+          (dataMap['kompetensi'] ?? prefs.getString('kompetensi') ?? '')
+              .toString()
+              .trim();
+      final String statusVerifikasi = (dataMap['status_verifikasi'] ??
+              prefs.getString('status_verifikasi') ??
+              'disetujui')
+          .toString()
+          .trim();
+      final String statusKetersediaan = (dataMap['status_ketersediaan'] ??
+              prefs.getString('status_ketersediaan') ??
+              'offline')
+          .toString()
+          .trim();
+      final double ratingRata = _toDouble(
+        dataMap['rating_rata'],
+        fallback: prefs.getDouble('rating_rata') ?? 0.0,
+      );
+
+      await prefs.remove('profile_override_nama_$resolvedId');
+      await prefs.remove('profile_override_phone_$resolvedId');
+      await prefs.remove('profile_override_domisili_$resolvedId');
+      await prefs.remove('profile_override_kompetensi_$resolvedId');
+
+      await prefs.setString('nama', nama);
+      await prefs.setString('no_telepon', noTelepon);
+      await prefs.setString('domisili_kota', domisiliKota);
+      await prefs.setString('kompetensi', kompetensi);
+      await prefs.setString('status_verifikasi', statusVerifikasi);
+      await prefs.setString('status_ketersediaan', statusKetersediaan);
+      await prefs.setDouble('rating_rata', ratingRata);
+
+      return ApiResponse(
+        success: true,
+        message: (body['message'] ?? 'Profil teknisi berhasil dimuat.').toString(),
+        data: {
+          ...dataMap,
+          'id': _toInt(dataMap['id'], fallback: resolvedId),
+          'nama': nama,
+          'no_telepon': noTelepon,
+          'domisili_kota': domisiliKota,
+          'kompetensi': kompetensi,
+          'status_verifikasi': statusVerifikasi,
+          'status_ketersediaan': statusKetersediaan,
+          'rating_rata': ratingRata,
+        },
         statusCode: response.statusCode,
       );
     } on TimeoutException {
@@ -1392,6 +1525,8 @@ class ApiService {
 
     bool backendUpdated = false;
     String backendMessage = '';
+    String? backendErrorMessage;
+    int? backendErrorStatusCode;
 
     if (resolvedId > 0) {
       if (hasVerifFile || hasPendukungFile) {
@@ -1434,6 +1569,13 @@ class ApiService {
               backendUpdated = true;
               backendMessage = (body['message'] ?? '').toString().trim();
               break;
+            } else if (res.statusCode >= 400) {
+              backendErrorMessage ??= _extractErrorMessage(
+                body,
+                'Gagal memperbarui profil (kode ${res.statusCode}).',
+              );
+              backendErrorStatusCode ??= res.statusCode;
+              if (res.statusCode == 422 || res.statusCode == 409) break;
             }
           } catch (_) {}
         }
@@ -1495,10 +1637,26 @@ class ApiService {
               backendUpdated = true;
               backendMessage = (body['message'] ?? '').toString().trim();
               break;
+            } else if (res.statusCode >= 400) {
+              backendErrorMessage ??= _extractErrorMessage(
+                body,
+                'Gagal memperbarui profil (kode ${res.statusCode}).',
+              );
+              backendErrorStatusCode ??= res.statusCode;
+              if (res.statusCode == 422 || res.statusCode == 409) break;
             }
           } catch (_) {}
         }
       }
+    }
+
+    if (resolvedId > 0 && !backendUpdated) {
+      return ApiResponse(
+        success: false,
+        message: backendErrorMessage ??
+            'Tidak dapat menyimpan perubahan profil ke server. Pastikan backend aktif.',
+        statusCode: backendErrorStatusCode,
+      );
     }
 
     // Simpan pembaruan ke SharedPreferences dan override lokal agar tetap persisten
@@ -1808,8 +1966,12 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     final int resolvedTeknisiId = teknisiId ?? prefs.getInt('id') ?? 0;
     final String authToken = prefs.getString('token') ?? '';
-    final double? resolvedLat = latitude ?? prefs.getDouble('last_latitude');
-    final double? resolvedLng = longitude ?? prefs.getDouble('last_longitude');
+    final double? resolvedLat = latitude ??
+        OrderState().technician.latitude ??
+        prefs.getDouble('last_latitude');
+    final double? resolvedLng = longitude ??
+        OrderState().technician.longitude ??
+        prefs.getDouble('last_longitude');
 
     final uri = Uri.parse('$baseUrl/orders/$orderId/status');
     final Map<String, dynamic> payload = <String, dynamic>{
@@ -2038,7 +2200,25 @@ class ApiService {
   static Future<ApiResponse> getOrderDetail({required int orderId}) async {
     final prefs = await SharedPreferences.getInstance();
     final String authToken = prefs.getString('token') ?? '';
-    final uri = Uri.parse('$baseUrl/orders/$orderId');
+    final int resolvedId = _resolveStoredUserId(prefs);
+    final double? lastLat =
+        OrderState().technician.latitude ?? prefs.getDouble('last_latitude');
+    final double? lastLng =
+        OrderState().technician.longitude ?? prefs.getDouble('last_longitude');
+    final Map<String, String> queryParams = <String, String>{
+      if (resolvedId > 0) 'teknisi_id': resolvedId.toString(),
+      if (lastLat != null &&
+          lastLng != null &&
+          !lastLat.isNaN &&
+          !lastLng.isNaN &&
+          !(lastLat.abs() <= 0.0001 && lastLng.abs() <= 0.0001)) ...{
+        'latitude': lastLat.toString(),
+        'longitude': lastLng.toString(),
+      },
+    };
+    final Uri uri = Uri.parse('$baseUrl/orders/$orderId').replace(
+      queryParameters: queryParams.isNotEmpty ? queryParams : null,
+    );
 
     try {
       final response = await http
