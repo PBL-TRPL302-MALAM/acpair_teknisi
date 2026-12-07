@@ -15,7 +15,8 @@ class ServiceExecutionScreen extends StatefulWidget {
   State<ServiceExecutionScreen> createState() => _ServiceExecutionScreenState();
 }
 
-class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
+class _ServiceExecutionScreenState extends State<ServiceExecutionScreen>
+    with WidgetsBindingObserver {
   late OrderModel _order;
   List<TemuanModel> _temuanList = <TemuanModel>[];
   bool _isLoadingTemuan = false;
@@ -25,9 +26,23 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _order = widget.order ?? OrderState().incomingOrder;
     _temuanList = List<TemuanModel>.from(_order.temuanList);
     _refreshOrderAndTemuan(showLoading: true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshOrderAndTemuan(showLoading: false);
+    }
   }
 
   Future<void> _refreshOrderAndTemuan({bool showLoading = false}) async {
@@ -76,6 +91,9 @@ class _ServiceExecutionScreenState extends State<ServiceExecutionScreen> {
       });
     } else {
       setState(() {
+        if (detailResult.success && _order.temuanList.isNotEmpty) {
+          _temuanList = List<TemuanModel>.from(_order.temuanList);
+        }
         _isLoadingTemuan = false;
         if (_temuanList.isEmpty) {
           _temuanError = temuanResult.message;

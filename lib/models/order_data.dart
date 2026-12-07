@@ -162,6 +162,7 @@ class TemuanModel {
         double.tryParse(rawCost.toString().trim()) ?? 0.0;
 
     final String status = (OrderModel._firstNonEmpty([
+              json['status_approval'],
               json['status'],
               json['status_persetujuan'],
               json['status_temuan'],
