@@ -26,8 +26,8 @@ class ApiService {
 
   static const Duration _timeout = Duration(seconds: 15);
 
-  /// Base URL Backend REST API Laravel (Android Emulator)
-  static String get baseUrl => '${ApiConfig.getBaseUrl()}/api';
+  /// Base URL Backend REST API Laravel
+  static String get baseUrl => ApiConfig.apiBaseUrl;
 
   /// Normalisasi nomor HP Indonesia agar konsisten (format 08xxxxxxxxxx)
   static String normalizePhone(String raw) {
@@ -515,8 +515,16 @@ class ApiService {
             .toString()
             .trim();
 
-        final String token =
-            rawToken.isNotEmpty ? rawToken : (id > 0 ? 'teknisi_session_$id' : '');
+        if (rawToken.isEmpty) {
+          return ApiResponse(
+            success: false,
+            message: 'Token autentikasi tidak diterima dari server. Silakan coba lagi.',
+            data: body,
+            statusCode: response.statusCode,
+          );
+        }
+
+        final String token = rawToken;
 
         final dynamic rawLat = nestedTeknisi?['lat_terakhir'] ??
             nestedTeknisi?['latitude'] ??
@@ -551,11 +559,6 @@ class ApiService {
           latTerakhir: latTerakhir,
           lngTerakhir: lngTerakhir,
         );
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('saved_pin', pin.trim());
-        if (id > 0) {
-          await prefs.setString('saved_pin_$id', pin.trim());
-        }
 
         final String message =
             (body['message'] ?? 'Login berhasil! Selamat datang, $nama.')
@@ -620,10 +623,9 @@ class ApiService {
     double? lngTerakhir,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'token',
-      token.isNotEmpty ? token : (id > 0 ? 'teknisi_session_$id' : 'approved_session'),
-    );
+    if (token.trim().isNotEmpty) {
+      await prefs.setString('token', token.trim());
+    }
     if (id > 0) {
       await prefs.setInt('id', id);
       await prefs.setInt('user_id', id);
@@ -679,9 +681,7 @@ class ApiService {
 
     if (teknisiId != null && teknisiId > 0) {
       final List<Uri> endpoints = [
-        Uri.parse('$baseUrl/teknisi/$teknisiId/status-verifikasi'),
-        Uri.parse('$baseUrl/teknisi/$teknisiId/dashboard'),
-        Uri.parse('$baseUrl/teknisi/$teknisiId'),
+        Uri.parse('$baseUrl/teknisi/$teknisiId/status'),
       ];
 
       for (final uri in endpoints) {
@@ -738,12 +738,17 @@ class ApiService {
               .toString()
               .trim();
 
-          if (resolvedStatusVerif == 'disetujui' && !isNonaktif) {
-            final String resolvedToken = (token != null && token.isNotEmpty)
-                ? token
-                : 'teknisi_session_$teknisiId';
+          final String serverToken = (body['token'] ??
+                  root['token'] ??
+                  tekMap['token'] ??
+                  token ??
+                  '')
+              .toString()
+              .trim();
+
+          if (resolvedStatusVerif == 'disetujui' && !isNonaktif && serverToken.isNotEmpty) {
             await saveApprovedSession(
-              token: resolvedToken,
+              token: serverToken,
               id: teknisiId,
               nama: nama,
               noTelepon: phone,
@@ -767,7 +772,7 @@ class ApiService {
                             : 'Akun Anda masih menunggu verifikasi Admin.'))),
             data: {
               'id': teknisiId,
-              'token': token ?? 'teknisi_session_$teknisiId',
+              if (serverToken.isNotEmpty) 'token': serverToken,
               'nama': nama,
               'no_telepon': phone,
               'status_verifikasi': resolvedStatusVerif,
@@ -795,10 +800,10 @@ class ApiService {
     final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
     final String authToken = prefs.getString('token') ?? '';
 
-    if (resolvedId <= 0) {
+    if (resolvedId <= 0 || authToken.trim().isEmpty) {
       return const ApiResponse(
         success: false,
-        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+        message: 'Sesi atau token teknisi tidak ditemukan. Silakan login ulang.',
       );
     }
 
@@ -883,46 +888,26 @@ class ApiService {
         );
       }
 
-      final String? overrideNama =
-          prefs.getString('profile_override_nama_$resolvedId');
-      final String? overridePhone =
-          prefs.getString('profile_override_phone_$resolvedId');
-      final String? overrideDomisili =
-          prefs.getString('profile_override_domisili_$resolvedId');
-      final String? overrideKompetensi =
-          prefs.getString('profile_override_kompetensi_$resolvedId');
-
-      final String nama = (overrideNama != null && overrideNama.trim().isNotEmpty)
-          ? overrideNama.trim()
-          : (teknisiMap['nama'] ??
-                  teknisiMap['name'] ??
-                  prefs.getString('nama') ??
-                  'Teknisi')
-              .toString();
-      final String noTelepon =
-          (overridePhone != null && overridePhone.trim().isNotEmpty)
-              ? overridePhone.trim()
-              : (teknisiMap['no_telepon'] ??
-                      teknisiMap['phone'] ??
-                      prefs.getString('no_telepon') ??
-                      '')
-                  .toString();
-      final String domisiliKota =
-          (overrideDomisili != null && overrideDomisili.trim().isNotEmpty)
-              ? overrideDomisili.trim()
-              : (teknisiMap['domisili_kota'] ??
-                      root['domisili_kota'] ??
-                      prefs.getString('domisili_kota') ??
-                      '')
-                  .toString();
-      final String kompetensi =
-          (overrideKompetensi != null && overrideKompetensi.trim().isNotEmpty)
-              ? overrideKompetensi.trim()
-              : (teknisiMap['kompetensi'] ??
-                      root['kompetensi'] ??
-                      prefs.getString('kompetensi') ??
-                      '')
-                  .toString();
+      final String nama = (teknisiMap['nama'] ??
+              teknisiMap['name'] ??
+              prefs.getString('nama') ??
+              'Teknisi')
+          .toString();
+      final String noTelepon = (teknisiMap['no_telepon'] ??
+              teknisiMap['phone'] ??
+              prefs.getString('no_telepon') ??
+              '')
+          .toString();
+      final String domisiliKota = (teknisiMap['domisili_kota'] ??
+              root['domisili_kota'] ??
+              prefs.getString('domisili_kota') ??
+              '')
+          .toString();
+      final String kompetensi = (teknisiMap['kompetensi'] ??
+              root['kompetensi'] ??
+              prefs.getString('kompetensi') ??
+              '')
+          .toString();
       final String statusKetersediaan = (teknisiMap['status_ketersediaan'] ??
               root['status_ketersediaan'] ??
               prefs.getString('status_ketersediaan') ??
@@ -1047,35 +1032,31 @@ class ApiService {
     required int teknisiId,
     required String token,
   }) async {
-    final List<Uri> candidates = [
-      Uri.parse('$baseUrl/orders?teknisi_id=$teknisiId'),
-      Uri.parse('$baseUrl/teknisi/$teknisiId/orders'),
-    ];
+    final Uri uri = Uri.parse('$baseUrl/teknisi/$teknisiId/orders');
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: token))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return <dynamic>[];
+      }
 
-    for (final uri in candidates) {
-      try {
-        final response = await http
-            .get(uri, headers: _headers(token: token))
-            .timeout(const Duration(seconds: 8));
-        if (response.statusCode < 200 || response.statusCode >= 300) continue;
-
-        final body = _tryDecodeJson(response.body);
-        final dynamic rawData = body['data'] ?? body['orders'] ?? body['riwayat'];
-        if (rawData is List) {
-          return rawData.where((item) {
-            final map = _asMap(item);
-            final status = (map?['status'] ?? map?['status_order'] ?? '')
-                .toString()
-                .toLowerCase();
-            return status == 'selesai' ||
-                status == 'completed' ||
-                status == 'dibatalkan' ||
-                status == 'batal' ||
-                status == 'cancelled';
-          }).toList();
-        }
-      } catch (_) {}
-    }
+      final body = _tryDecodeJson(response.body);
+      final dynamic rawData = body['data'] ?? body['orders'] ?? body['riwayat'];
+      if (rawData is List) {
+        return rawData.where((item) {
+          final map = _asMap(item);
+          final status = (map?['status'] ?? map?['status_order'] ?? '')
+              .toString()
+              .toLowerCase();
+          return status == 'selesai' ||
+              status == 'completed' ||
+              status == 'dibatalkan' ||
+              status == 'batal' ||
+              status == 'cancelled';
+        }).toList();
+      }
+    } catch (_) {}
     return <dynamic>[];
   }
 
@@ -1085,10 +1066,10 @@ class ApiService {
     final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
     final String authToken = prefs.getString('token') ?? '';
 
-    if (resolvedId <= 0) {
+    if (resolvedId <= 0 || authToken.trim().isEmpty) {
       return const ApiResponse(
         success: false,
-        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+        message: 'Sesi atau token teknisi tidak ditemukan. Silakan login ulang.',
       );
     }
 
@@ -1162,10 +1143,10 @@ class ApiService {
     final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
     final String authToken = prefs.getString('token') ?? '';
 
-    if (resolvedId <= 0) {
+    if (resolvedId <= 0 || authToken.trim().isEmpty) {
       return const ApiResponse(
         success: false,
-        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+        message: 'Sesi atau token teknisi tidak ditemukan. Silakan login ulang.',
       );
     }
 
@@ -1336,10 +1317,10 @@ class ApiService {
     final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
     final String authToken = prefs.getString('token') ?? '';
 
-    if (resolvedId <= 0) {
+    if (resolvedId <= 0 || authToken.trim().isEmpty) {
       return const ApiResponse(
         success: false,
-        message: 'Sesi teknisi tidak ditemukan. Silakan login ulang.',
+        message: 'Sesi atau token teknisi tidak ditemukan. Silakan login ulang.',
       );
     }
 
@@ -1528,126 +1509,73 @@ class ApiService {
     String? backendErrorMessage;
     int? backendErrorStatusCode;
 
-    if (resolvedId > 0) {
+    if (resolvedId > 0 && authToken.trim().isNotEmpty) {
+      final Uri profilUri = Uri.parse('$baseUrl/teknisi/$resolvedId/profil');
       if (hasVerifFile || hasPendukungFile) {
-        final List<Uri> multipartUris = <Uri>[
-          Uri.parse('$baseUrl/teknisi/$resolvedId/profil'),
-          Uri.parse('$baseUrl/teknisi/$resolvedId/update'),
-          Uri.parse('$baseUrl/teknisi/$resolvedId'),
-        ];
-        for (final uri in multipartUris) {
-          try {
-            final request = http.MultipartRequest('POST', uri)
-              ..headers['Accept'] = 'application/json'
-              ..fields.addAll(fields);
-            if (authToken.isNotEmpty) {
-              request.headers['Authorization'] = 'Bearer $authToken';
-            }
-            if (hasVerifFile) {
-              request.files.add(
-                await http.MultipartFile.fromPath(
-                  'dokumen_verifikasi',
-                  trimmedVerifPath,
-                ),
-              );
-            }
-            if (hasPendukungFile) {
-              request.files.add(
-                await http.MultipartFile.fromPath(
-                  'dokumen_pendukung',
-                  trimmedPendukungPath,
-                ),
-              );
-            }
-            final streamed =
-                await request.send().timeout(const Duration(seconds: 8));
-            final res = await http.Response.fromStream(streamed);
-            final body = _tryDecodeJson(res.body);
-            if (res.statusCode >= 200 &&
-                res.statusCode < 300 &&
-                body['success'] != false) {
-              backendUpdated = true;
-              backendMessage = (body['message'] ?? '').toString().trim();
-              break;
-            } else if (res.statusCode >= 400) {
-              backendErrorMessage ??= _extractErrorMessage(
-                body,
-                'Gagal memperbarui profil (kode ${res.statusCode}).',
-              );
-              backendErrorStatusCode ??= res.statusCode;
-              if (res.statusCode == 422 || res.statusCode == 409) break;
-            }
-          } catch (_) {}
-        }
+        try {
+          final request = http.MultipartRequest('POST', profilUri)
+            ..headers['Accept'] = 'application/json'
+            ..headers['Authorization'] = 'Bearer $authToken'
+            ..fields.addAll(fields);
+          if (hasVerifFile) {
+            request.files.add(
+              await http.MultipartFile.fromPath(
+                'dokumen_verifikasi',
+                trimmedVerifPath,
+              ),
+            );
+          }
+          if (hasPendukungFile) {
+            request.files.add(
+              await http.MultipartFile.fromPath(
+                'dokumen_pendukung',
+                trimmedPendukungPath,
+              ),
+            );
+          }
+          final streamed =
+              await request.send().timeout(const Duration(seconds: 8));
+          final res = await http.Response.fromStream(streamed);
+          final body = _tryDecodeJson(res.body);
+          if (res.statusCode >= 200 &&
+              res.statusCode < 300 &&
+              body['success'] != false) {
+            backendUpdated = true;
+            backendMessage = (body['message'] ?? '').toString().trim();
+          } else {
+            backendErrorMessage = _extractErrorMessage(
+              body,
+              'Gagal memperbarui profil (kode ${res.statusCode}).',
+            );
+            backendErrorStatusCode = res.statusCode;
+          }
+        } catch (_) {}
       } else {
-        final List<({String method, Uri uri})> jsonEndpoints = [
-          (
-            method: 'PATCH',
-            uri: Uri.parse('$baseUrl/teknisi/$resolvedId/profil'),
-          ),
-          (
-            method: 'POST',
-            uri: Uri.parse('$baseUrl/teknisi/$resolvedId/profil'),
-          ),
-          (
-            method: 'PUT',
-            uri: Uri.parse('$baseUrl/teknisi/$resolvedId'),
-          ),
-          (
-            method: 'PATCH',
-            uri: Uri.parse('$baseUrl/teknisi/$resolvedId'),
-          ),
-          (
-            method: 'POST',
-            uri: Uri.parse('$baseUrl/teknisi/$resolvedId/update'),
-          ),
-        ];
-        for (final ep in jsonEndpoints) {
-          try {
-            final http.Response res;
-            if (ep.method == 'POST') {
-              res = await http
-                  .post(
-                    ep.uri,
-                    headers: _headers(token: authToken),
-                    body: jsonEncode(fields),
-                  )
-                  .timeout(const Duration(seconds: 5));
-            } else if (ep.method == 'PUT') {
-              res = await http
-                  .put(
-                    ep.uri,
-                    headers: _headers(token: authToken),
-                    body: jsonEncode(fields),
-                  )
-                  .timeout(const Duration(seconds: 5));
-            } else {
-              res = await http
-                  .patch(
-                    ep.uri,
-                    headers: _headers(token: authToken),
-                    body: jsonEncode(fields),
-                  )
-                  .timeout(const Duration(seconds: 5));
-            }
-            final body = _tryDecodeJson(res.body);
-            if (res.statusCode >= 200 &&
-                res.statusCode < 300 &&
-                body['success'] != false) {
-              backendUpdated = true;
-              backendMessage = (body['message'] ?? '').toString().trim();
-              break;
-            } else if (res.statusCode >= 400) {
-              backendErrorMessage ??= _extractErrorMessage(
-                body,
-                'Gagal memperbarui profil (kode ${res.statusCode}).',
-              );
-              backendErrorStatusCode ??= res.statusCode;
-              if (res.statusCode == 422 || res.statusCode == 409) break;
-            }
-          } catch (_) {}
-        }
+        try {
+          final res = await http
+              .patch(
+                profilUri,
+                headers: _headers(token: authToken),
+                body: jsonEncode(fields),
+              )
+              .timeout(const Duration(seconds: 8));
+          final body = _tryDecodeJson(res.body);
+          if (res.statusCode >= 200 &&
+              res.statusCode < 300 &&
+              body['success'] != false) {
+            backendUpdated = true;
+            backendMessage = (body['message'] ?? '').toString().trim();
+          } else {
+            backendErrorMessage = _extractErrorMessage(
+              body,
+              'Gagal memperbarui profil (kode ${res.statusCode}).',
+            );
+            backendErrorStatusCode = res.statusCode;
+          }
+        } catch (_) {}
       }
+    } else if (resolvedId > 0) {
+      backendErrorMessage = 'Token autentikasi tidak valid. Silakan login ulang.';
     }
 
     if (resolvedId > 0 && !backendUpdated) {
@@ -1659,31 +1587,11 @@ class ApiService {
       );
     }
 
-    // Simpan pembaruan ke SharedPreferences dan override lokal agar tetap persisten
+    // Simpan pembaruan ke SharedPreferences agar tetap sinkron secara lokal
     await prefs.setString('nama', cleanNama);
     await prefs.setString('no_telepon', cleanPhone);
     await prefs.setString('domisili_kota', cleanDomisili);
     await prefs.setString('kompetensi', cleanKompetensi);
-
-    if (resolvedId > 0) {
-      if (backendUpdated) {
-        await prefs.remove('profile_override_nama_$resolvedId');
-        await prefs.remove('profile_override_phone_$resolvedId');
-        await prefs.remove('profile_override_domisili_$resolvedId');
-        await prefs.remove('profile_override_kompetensi_$resolvedId');
-      } else {
-        await prefs.setString('profile_override_nama_$resolvedId', cleanNama);
-        await prefs.setString('profile_override_phone_$resolvedId', cleanPhone);
-        await prefs.setString(
-          'profile_override_domisili_$resolvedId',
-          cleanDomisili,
-        );
-        await prefs.setString(
-          'profile_override_kompetensi_$resolvedId',
-          cleanKompetensi,
-        );
-      }
-    }
 
     if (dokumenVerifikasiName != null &&
         dokumenVerifikasiName.trim().isNotEmpty) {
@@ -1791,15 +1699,10 @@ class ApiService {
       );
     }
 
-    final String storedPin = (resolvedId > 0
-            ? (prefs.getString('saved_pin_$resolvedId') ??
-                prefs.getString('saved_pin'))
-            : prefs.getString('saved_pin')) ??
-        '';
-    if (storedPin.isNotEmpty && storedPin != cleanCurrent) {
+    if (resolvedId <= 0 || authToken.trim().isEmpty) {
       return const ApiResponse(
         success: false,
-        message: 'PIN saat ini yang Anda masukkan tidak sesuai.',
+        message: 'Sesi atau token teknisi tidak ditemukan. Silakan login ulang.',
       );
     }
 
@@ -1816,76 +1719,48 @@ class ApiService {
       'new_pin_confirmation': cleanConfirm,
     };
 
-    String backendMessage = '';
-    if (resolvedId > 0) {
-      final List<({String method, Uri uri})> pinEndpoints = [
-        (
-          method: 'PATCH',
-          uri: Uri.parse('$baseUrl/teknisi/$resolvedId/pin'),
-        ),
-        (
-          method: 'POST',
-          uri: Uri.parse('$baseUrl/teknisi/$resolvedId/pin'),
-        ),
-        (
-          method: 'POST',
-          uri: Uri.parse('$baseUrl/teknisi/$resolvedId/ubah-pin'),
-        ),
-        (
-          method: 'POST',
-          uri: Uri.parse('$baseUrl/auth/change-pin'),
-        ),
-      ];
-
-      for (final ep in pinEndpoints) {
-        try {
-          final http.Response res = ep.method == 'PATCH'
-              ? await http
-                  .patch(
-                    ep.uri,
-                    headers: _headers(token: authToken),
-                    body: jsonEncode(payload),
-                  )
-                  .timeout(const Duration(seconds: 5))
-              : await http
-                  .post(
-                    ep.uri,
-                    headers: _headers(token: authToken),
-                    body: jsonEncode(payload),
-                  )
-                  .timeout(const Duration(seconds: 5));
-          final body = _tryDecodeJson(res.body);
-          if (res.statusCode >= 200 &&
-              res.statusCode < 300 &&
-              body['success'] != false) {
-            backendMessage = (body['message'] ?? '').toString().trim();
-            break;
-          } else if (res.statusCode == 401 || res.statusCode == 422) {
-            final String errMsg = _extractErrorMessage(body, '');
-            if (errMsg.toLowerCase().contains('pin')) {
-              return ApiResponse(
-                success: false,
-                message: errMsg,
-                data: body,
-                statusCode: res.statusCode,
-              );
-            }
-          }
-        } catch (_) {}
+    try {
+      final res = await http
+          .patch(
+            Uri.parse('$baseUrl/teknisi/$resolvedId/pin'),
+            headers: _headers(token: authToken),
+            body: jsonEncode(payload),
+          )
+          .timeout(_timeout);
+      final body = _tryDecodeJson(res.body);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          body['success'] != false) {
+        final String backendMessage = (body['message'] ?? '').toString().trim();
+        return ApiResponse(
+          success: true,
+          message: backendMessage.isNotEmpty
+              ? backendMessage
+              : 'PIN keamanan akun berhasil diperbarui.',
+          statusCode: res.statusCode,
+        );
       }
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memperbarui PIN (kode ${res.statusCode}).',
+        ),
+        data: body,
+        statusCode: res.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
     }
-
-    await prefs.setString('saved_pin', cleanNew);
-    if (resolvedId > 0) {
-      await prefs.setString('saved_pin_$resolvedId', cleanNew);
-    }
-
-    return ApiResponse(
-      success: true,
-      message: backendMessage.isNotEmpty
-          ? backendMessage
-          : 'PIN keamanan akun berhasil diperbarui.',
-    );
   }
 
   /// POST /orders/{id}/terima
@@ -2803,93 +2678,32 @@ class ApiService {
     await prefs.setDouble('last_latitude', latitude);
     await prefs.setDouble('last_longitude', longitude);
 
-    if (resolvedTeknisiId <= 0) {
+    if (resolvedTeknisiId <= 0 || authToken.trim().isEmpty) {
       return const ApiResponse(
         success: false,
-        message: 'Sesi teknisi tidak ditemukan.',
+        message: 'Sesi atau token teknisi tidak ditemukan.',
       );
     }
 
     final Map<String, dynamic> payload = <String, dynamic>{
-      'teknisi_id': resolvedTeknisiId,
+      'status_ketersediaan': currentStatus,
       'latitude': latitude,
       'longitude': longitude,
-      'lat': latitude,
-      'lng': longitude,
-      'lat_terakhir': latitude,
-      'lng_terakhir': longitude,
-      'lokasi_lat': latitude,
-      'lokasi_lng': longitude,
-      'status_ketersediaan': currentStatus,
-      if (orderId != null && orderId > 0) 'order_id': orderId,
     };
 
     bool updatedAny = false;
-
-    // 1. Jika ada pesanan aktif, kirim ke endpoint tracking pesanan (tracking_log)
-    if (orderId != null && orderId > 0) {
-      final List<Uri> orderTrackingEndpoints = <Uri>[
-        Uri.parse('$baseUrl/orders/$orderId/tracking'),
-        Uri.parse('$baseUrl/orders/$orderId/lokasi'),
-        Uri.parse('$baseUrl/tracking'),
-      ];
-      for (final uri in orderTrackingEndpoints) {
-        try {
-          final res = await http
-              .post(
-                uri,
-                headers: _headers(token: authToken),
-                body: jsonEncode(payload),
-              )
-              .timeout(const Duration(seconds: 6));
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            updatedAny = true;
-            break;
-          }
-        } catch (_) {}
+    try {
+      final res = await http
+          .patch(
+            Uri.parse('$baseUrl/teknisi/$resolvedTeknisiId/status'),
+            headers: _headers(token: authToken),
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        updatedAny = true;
       }
-    }
-
-    // 2. Kirim ke endpoint lokasi teknisi atau fallback ke PATCH /teknisi/{id}/status
-    final List<({String method, Uri uri})> techLocationEndpoints = [
-      (
-        method: 'PATCH',
-        uri: Uri.parse('$baseUrl/teknisi/$resolvedTeknisiId/lokasi'),
-      ),
-      (
-        method: 'POST',
-        uri: Uri.parse('$baseUrl/teknisi/$resolvedTeknisiId/lokasi'),
-      ),
-      (
-        method: 'PATCH',
-        uri: Uri.parse('$baseUrl/teknisi/$resolvedTeknisiId/status'),
-      ),
-    ];
-
-    for (final ep in techLocationEndpoints) {
-      try {
-        final http.Response res = ep.method == 'POST'
-            ? await http
-                .post(
-                  ep.uri,
-                  headers: _headers(token: authToken),
-                  body: jsonEncode(payload),
-                )
-                .timeout(const Duration(seconds: 6))
-            : await http
-                .patch(
-                  ep.uri,
-                  headers: _headers(token: authToken),
-                  body: jsonEncode(payload),
-                )
-                .timeout(const Duration(seconds: 6));
-
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          updatedAny = true;
-          break;
-        }
-      } catch (_) {}
-    }
+    } catch (_) {}
 
     return ApiResponse(
       success: updatedAny,
@@ -2919,5 +2733,11 @@ class ApiService {
     await prefs.remove('rating_rata');
     await prefs.remove('last_latitude');
     await prefs.remove('last_longitude');
+    await prefs.remove('saved_pin');
+    for (final String key in prefs.getKeys().toList()) {
+      if (key.startsWith('saved_pin_') || key.startsWith('profile_override_')) {
+        await prefs.remove(key);
+      }
+    }
   }
 }
