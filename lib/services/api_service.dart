@@ -26,6 +26,63 @@ class ApiService {
 
   static const Duration _timeout = Duration(seconds: 15);
 
+  /// Callback global ketika token autentikasi tidak valid atau telah kedaluwarsa.
+  static Future<void> Function(String message)? onSessionExpired;
+  static bool _isHandlingSessionExpired = false;
+
+  static bool _isTokenInvalidOrExpired(
+    int statusCode,
+    Map<String, dynamic> body,
+  ) {
+    if (statusCode == 401) return true;
+    final bool isErrorResponse =
+        statusCode >= 400 || body['success'] == false;
+    if (!isErrorResponse) return false;
+
+    final String msg = _extractErrorMessage(body, '').toLowerCase();
+    return msg.contains('unauthenticated') ||
+        msg.contains('token tidak valid') ||
+        msg.contains('invalid token') ||
+        msg.contains('token kedaluwarsa') ||
+        msg.contains('token kadaluarsa') ||
+        msg.contains('token expired') ||
+        msg.contains('expired token') ||
+        msg.contains('sesi berakhir') ||
+        msg.contains('sesi anda telah berakhir') ||
+        msg.contains('session expired');
+  }
+
+  static Future<bool> _handleUnauthorizedIfNeeded(
+    int statusCode,
+    Map<String, dynamic> body,
+  ) async {
+    if (!_isTokenInvalidOrExpired(statusCode, body)) {
+      return false;
+    }
+
+    final String rawMsg = _extractErrorMessage(body, '').trim();
+    final bool isGenericUnauth = rawMsg.isEmpty ||
+        rawMsg.toLowerCase() == 'unauthenticated' ||
+        rawMsg.toLowerCase() == 'unauthenticated.';
+    final String userMessage = isGenericUnauth
+        ? 'Sesi Anda telah berakhir atau token tidak valid. Silakan login ulang.'
+        : rawMsg;
+
+    if (!_isHandlingSessionExpired) {
+      _isHandlingSessionExpired = true;
+      try {
+        await clearSession();
+        OrderState().clearTechnicianSession();
+        await onSessionExpired?.call(userMessage);
+      } finally {
+        Future<void>.delayed(const Duration(seconds: 2), () {
+          _isHandlingSessionExpired = false;
+        });
+      }
+    }
+    return true;
+  }
+
   /// Base URL Backend REST API Laravel
   static String get baseUrl => ApiConfig.apiBaseUrl;
 
@@ -624,6 +681,7 @@ class ApiService {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     if (token.trim().isNotEmpty) {
+      _isHandlingSessionExpired = false;
       await prefs.setString('token', token.trim());
     }
     if (id > 0) {
@@ -838,6 +896,7 @@ class ApiService {
           body['success'] != false;
 
       if (!isSuccess) {
+        await _handleUnauthorizedIfNeeded(response.statusCode, body);
         return ApiResponse(
           success: false,
           message: _extractErrorMessage(
@@ -1038,6 +1097,10 @@ class ApiService {
           .get(uri, headers: _headers(token: token))
           .timeout(const Duration(seconds: 8));
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        await _handleUnauthorizedIfNeeded(
+          response.statusCode,
+          _tryDecodeJson(response.body),
+        );
         return <dynamic>[];
       }
 
@@ -1114,6 +1177,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -1207,6 +1271,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -1288,6 +1353,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -1337,6 +1403,7 @@ class ApiService {
           body['success'] != false;
 
       if (!isSuccess) {
+        await _handleUnauthorizedIfNeeded(response.statusCode, body);
         return ApiResponse(
           success: false,
           message: _extractErrorMessage(
@@ -1543,6 +1610,7 @@ class ApiService {
             backendUpdated = true;
             backendMessage = (body['message'] ?? '').toString().trim();
           } else {
+            await _handleUnauthorizedIfNeeded(res.statusCode, body);
             backendErrorMessage = _extractErrorMessage(
               body,
               'Gagal memperbarui profil (kode ${res.statusCode}).',
@@ -1566,6 +1634,7 @@ class ApiService {
             backendUpdated = true;
             backendMessage = (body['message'] ?? '').toString().trim();
           } else {
+            await _handleUnauthorizedIfNeeded(res.statusCode, body);
             backendErrorMessage = _extractErrorMessage(
               body,
               'Gagal memperbarui profil (kode ${res.statusCode}).',
@@ -1740,6 +1809,7 @@ class ApiService {
           statusCode: res.statusCode,
         );
       }
+      await _handleUnauthorizedIfNeeded(res.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -1807,6 +1877,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -1885,6 +1956,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -1953,6 +2025,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -2048,6 +2121,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -2120,6 +2194,18 @@ class ApiService {
             message:
                 (body['message'] ?? 'Detail pesanan berhasil dimuat.').toString(),
             data: orderMap,
+            statusCode: response.statusCode,
+          );
+        }
+      } else {
+        if (await _handleUnauthorizedIfNeeded(response.statusCode, body)) {
+          return ApiResponse(
+            success: false,
+            message: _extractErrorMessage(
+              body,
+              'Sesi Anda telah berakhir. Silakan login ulang.',
+            ),
+            data: body,
             statusCode: response.statusCode,
           );
         }
@@ -2202,6 +2288,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -2345,6 +2432,7 @@ class ApiService {
         );
       }
 
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
@@ -2702,6 +2790,11 @@ class ApiService {
           .timeout(const Duration(seconds: 6));
       if (res.statusCode >= 200 && res.statusCode < 300) {
         updatedAny = true;
+      } else {
+        await _handleUnauthorizedIfNeeded(
+          res.statusCode,
+          _tryDecodeJson(res.body),
+        );
       }
     } catch (_) {}
 

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
+import 'order_detail_active_screen.dart';
 import 'order_detail_incoming_screen.dart';
 import 'service_execution_screen.dart';
 import 'service_settlement_screen.dart';
@@ -1066,6 +1067,19 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
     );
   }
 
+  Future<void> _openActiveOrderDetail(OrderModel order) async {
+    _orderState.selectedOrder = order;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OrderDetailActiveScreen(order: order),
+      ),
+    );
+    if (mounted) {
+      await _fetchDashboard(showLoading: false);
+    }
+  }
+
   Widget _buildActiveOrderCard(OrderModel order) {
     final bool isBusy = _processingOrderIds.contains(order.orderId);
     final String? actionLabel = order.nextActionLabel;
@@ -1097,9 +1111,20 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(24),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: isBusy
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  _openActiveOrderDetail(order);
+                },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
           Container(
             height: 5,
             width: double.infinity,
@@ -1364,6 +1389,8 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }
