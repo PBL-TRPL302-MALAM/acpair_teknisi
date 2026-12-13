@@ -1,12 +1,15 @@
 package com.example.acpair_teknisi
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import java.util.Locale
@@ -32,6 +35,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getCurrentPosition" -> handleGetCurrentPosition(result)
                     "requestLocationPermission" -> handleRequestPermission(result)
+                    "openExternalMaps" -> handleOpenExternalMaps(call, result)
                     else -> result.notImplemented()
                 }
             }
@@ -47,6 +51,47 @@ class MainActivity : FlutterActivity() {
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         return fine || coarse
+    }
+
+    private fun handleOpenExternalMaps(call: MethodCall, result: MethodChannel.Result) {
+        val lat = call.argument<Double>("latitude")
+        val lng = call.argument<Double>("longitude")
+        if (lat == null || lng == null || lat.isNaN() || lng.isNaN()) {
+            result.success(false)
+            return
+        }
+
+        val rawLabel = call.argument<String>("label")?.trim().orEmpty()
+        val encodedLabel = Uri.encode(if (rawLabel.isNotEmpty()) rawLabel else "Lokasi Pelanggan")
+
+        val intents = listOf(
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("google.navigation:q=$lat,$lng")
+            ).apply {
+                setPackage("com.google.android.apps.maps")
+            },
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("geo:$lat,$lng?q=$lat,$lng($encodedLabel)")
+            ),
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng")
+            )
+        )
+
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                result.success(true)
+                return
+            } catch (_: ActivityNotFoundException) {
+            } catch (_: Exception) {
+            }
+        }
+
+        result.success(false)
     }
 
     private fun handleRequestPermission(result: MethodChannel.Result) {

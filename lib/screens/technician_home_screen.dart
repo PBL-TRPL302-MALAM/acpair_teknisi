@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../theme/app_colors.dart';
 import 'notification_screen.dart';
+import 'order_detail_active_screen.dart';
 import 'order_detail_incoming_screen.dart';
 import 'service_execution_screen.dart';
 import 'service_settlement_screen.dart';
@@ -1297,6 +1298,19 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     );
   }
 
+  Future<void> _openActiveOrderDetail(OrderModel order) async {
+    _orderState.selectedOrder = order;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OrderDetailActiveScreen(order: order),
+      ),
+    );
+    if (mounted) {
+      await _fetchDashboard(showLoading: false);
+    }
+  }
+
   Widget _buildActiveOrderCard(OrderModel order) {
     final bool isBusy = _processingOrderIds.contains(order.orderId);
     final String? actionLabel = order.nextActionLabel;
@@ -1328,20 +1342,31 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 5,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: actionColor,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(22),
-                topRight: Radius.circular(22),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(24),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: isBusy
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  _openActiveOrderDetail(order);
+                },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 5,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: actionColor,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(22),
+                    topRight: Radius.circular(22),
+                  ),
+                ),
               ),
-            ),
-          ),
           Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -1632,6 +1657,8 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

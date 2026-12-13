@@ -6,7 +6,6 @@ import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/interactive_route_map.dart';
-import 'navigation_to_client_screen.dart';
 import 'service_execution_screen.dart';
 import 'technician_home_screen.dart';
 
@@ -20,7 +19,8 @@ class OrderDetailActiveScreen extends StatefulWidget {
       _OrderDetailActiveScreenState();
 }
 
-class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen> {
+class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
+    with WidgetsBindingObserver {
   final OrderState _orderState = OrderState();
   Timer? _gpsPollingTimer;
   OrderModel? _freshOrder;
@@ -49,6 +49,7 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _techLat = _orderState.technician.latitude;
     _techLng = _orderState.technician.longitude;
     _initRealtimeTracking();
@@ -56,8 +57,37 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _gpsPollingTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      _syncOnResume();
+    }
+  }
+
+  Future<void> _syncOnResume() async {
+    if (!mounted) return;
+    final String status = _order.normalizedStatus;
+    if (status == 'menuju_lokasi' ||
+        status == 'diterima' ||
+        status == 'dikerjakan') {
+      await Future.wait([
+        _refreshGps(),
+        _fetchFreshOrder(),
+      ]);
+      if (mounted &&
+          (_gpsPollingTimer == null || !_gpsPollingTimer!.isActive)) {
+        _gpsPollingTimer = Timer.periodic(
+          const Duration(seconds: 6),
+          (_) => _refreshGps(),
+        );
+      }
+    }
   }
 
   Future<void> _initRealtimeTracking() async {
@@ -111,20 +141,41 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen> {
       );
       if (mounted) {
         setState(() {
+          _freshOrder = order.copyWith(status: 'menuju_lokasi');
           _isUpdatingStatus = false;
         });
       }
     }
 
     if (!mounted) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => NavigationToClientScreen(
-          order: order.copyWith(status: 'menuju_lokasi'),
+
+    final double? destLat = order.latitude;
+    final double? destLng = order.longitude;
+    if (!LocationService.isValidCoordinate(destLat, destLng)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Koordinat lokasi pelanggan tidak tersedia.'),
         ),
-      ),
+      );
+      return;
+    }
+
+    final bool launched = await LocationService.openExternalMaps(
+      latitude: destLat!,
+      longitude: destLng!,
+      label: order.customerName,
     );
+
+    if (!mounted) return;
+    if (!launched) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tidak dapat membuka aplikasi peta navigasi eksternal.',
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -239,15 +290,18 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen> {
                     child: SizedBox(
                       height: 48,
                       child: OutlinedButton.icon(
-                        onPressed: () {
+                        onPressed: () async {
                           _orderState.selectedOrder = order;
-                          Navigator.push(
+                          await Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (_) =>
                                   ServiceExecutionScreen(order: order),
                             ),
                           );
+                          if (mounted) {
+                            await _syncOnResume();
+                          }
                         },
                         icon: const Icon(Icons.build_circle_outlined, size: 17),
                         label: Text(

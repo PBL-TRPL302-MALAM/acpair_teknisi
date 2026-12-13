@@ -46,6 +46,33 @@ class LocationService {
         lng.abs() <= 180.0;
   }
 
+  static bool isValidCoordinate(double? lat, double? lng) =>
+      _isValidCoord(lat, lng);
+
+  /// Membuka aplikasi peta navigasi eksternal (Google Maps / geo intent)
+  /// menuju koordinat tujuan pelanggan. Mengembalikan `true` jika berhasil
+  /// membuka aplikasi eksternal, atau `false` jika tidak ada handler / gagal.
+  static Future<bool> openExternalMaps({
+    required double latitude,
+    required double longitude,
+    String? label,
+  }) async {
+    if (!_isValidCoord(latitude, longitude)) return false;
+    try {
+      final bool? launched = await _channel.invokeMethod<bool>(
+        'openExternalMaps',
+        <String, dynamic>{
+          'latitude': latitude,
+          'longitude': longitude,
+          if (label != null && label.trim().isNotEmpty) 'label': label.trim(),
+        },
+      );
+      return launched ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Meminta izin akses lokasi perangkat Android jika belum diberikan.
   static Future<bool> requestPermission() async {
     try {
