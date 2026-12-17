@@ -22,13 +22,13 @@ class OrderDetailActiveScreen extends StatefulWidget {
 class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
     with WidgetsBindingObserver {
   final OrderState _orderState = OrderState();
-  Timer? _gpsPollingTimer;
   OrderModel? _freshOrder;
   double? _techLat;
   double? _techLng;
   bool _isSteamReady = true;
   bool _isUniformReady = true;
   bool _isUpdatingStatus = false;
+  bool _isStartingWork = false;
 
   OrderModel get _order =>
       _freshOrder ?? widget.order ?? _orderState.incomingOrder;
@@ -58,7 +58,6 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _gpsPollingTimer?.cancel();
     super.dispose();
   }
 
@@ -80,13 +79,7 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
         _refreshGps(),
         _fetchFreshOrder(),
       ]);
-      if (mounted &&
-          (_gpsPollingTimer == null || !_gpsPollingTimer!.isActive)) {
-        _gpsPollingTimer = Timer.periodic(
-          const Duration(seconds: 6),
-          (_) => _refreshGps(),
-        );
-      }
+      LocationService.syncTrackingWithOrderState(_orderState);
     }
   }
 
@@ -96,11 +89,7 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
       _refreshGps(),
       _fetchFreshOrder(),
     ]);
-    _gpsPollingTimer?.cancel();
-    _gpsPollingTimer = Timer.periodic(
-      const Duration(seconds: 6),
-      (_) => _refreshGps(),
-    );
+    LocationService.syncTrackingWithOrderState(_orderState);
   }
 
   Future<void> _fetchFreshOrder() async {
@@ -116,7 +105,7 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
   Future<void> _refreshGps() async {
     final GeoPoint? pt = await LocationService.getCurrentTechnicianPosition(
       activeOrderId: _order.orderId > 0 ? _order.orderId : null,
-      syncToBackend: true,
+      syncToBackend: LocationService.isTrackingEligible(_orderState),
     );
     if (!mounted || pt == null || !pt.isValid) return;
     setState(() {
@@ -125,9 +114,114 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
     });
   }
 
+  Future<void> _handleStartWork() async {
+    final OrderModel order = _order;
+    if (_isStartingWork || _isUpdatingStatus) return;
+
+    OrderModel workingOrder = order;
+    if (order.orderId > 0 && !order.isWorking) {
+      setState(() {
+        _isStartingWork = true;
+      });
+
+      try {
+        final result = await ApiService.updateOrderStatus(
+          orderId: order.orderId,
+          status: 'dikerjakan',
+          latitude: _resolvedTechLat,
+          longitude: _resolvedTechLng,
+        );
+
+        if (!mounted) return;
+
+        if (!result.success) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(result.message),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+
+        // Hentikan pengiriman/pelacakan lokasi GPS saat order berubah ke dikerjakan.
+        LocationService.handleOrderStatusChanged(
+          'dikerjakan',
+          orderId: order.orderId,
+        );
+        LocationService.stopTracking();
+
+        final int? teknisiId =
+            _orderState.technician.id > 0 ? _orderState.technician.id : null;
+        final refreshResults = await Future.wait([
+          ApiService.getOrderDetail(orderId: order.orderId),
+          ApiService.getDashboard(teknisiId: teknisiId),
+        ]);
+
+        if (!mounted) return;
+
+        final detailRes = refreshResults[0];
+        final dashRes = refreshResults[1];
+
+        if (dashRes.success && dashRes.data != null) {
+          _orderState.applyDashboardData(dashRes.data!);
+        }
+
+        if (detailRes.success && detailRes.data != null) {
+          final parsed = OrderModel.fromJson(detailRes.data!);
+          workingOrder = parsed.isWorking
+              ? parsed
+              : parsed.copyWith(status: 'dikerjakan');
+        } else {
+          workingOrder = order.copyWith(status: 'dikerjakan');
+        }
+
+        final int idx = _orderState.pesananAktif.indexWhere(
+          (o) => o.orderId == workingOrder.orderId,
+        );
+        if (idx >= 0) {
+          _orderState.pesananAktif[idx] = workingOrder;
+        }
+
+        setState(() {
+          _freshOrder = workingOrder;
+        });
+        _orderState.selectedOrder = workingOrder;
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isStartingWork = false;
+          });
+        }
+      }
+    } else {
+      LocationService.handleOrderStatusChanged(
+        'dikerjakan',
+        orderId: order.orderId,
+      );
+      LocationService.stopTracking();
+      if (!workingOrder.isWorking) {
+        workingOrder = order.copyWith(status: 'dikerjakan');
+      }
+      _orderState.selectedOrder = workingOrder;
+    }
+
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ServiceExecutionScreen(order: workingOrder),
+      ),
+    );
+    if (mounted) {
+      await _syncOnResume();
+    }
+  }
+
   Future<void> _handleStartNavigation() async {
     final OrderModel order = _order;
-    if (_isUpdatingStatus) return;
+    if (_isUpdatingStatus || _isStartingWork) return;
 
     if (order.orderId > 0 && order.normalizedStatus == 'diterima') {
       setState(() {
@@ -290,22 +384,23 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
                     child: SizedBox(
                       height: 48,
                       child: OutlinedButton.icon(
-                        onPressed: () async {
-                          _orderState.selectedOrder = order;
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  ServiceExecutionScreen(order: order),
-                            ),
-                          );
-                          if (mounted) {
-                            await _syncOnResume();
-                          }
-                        },
-                        icon: const Icon(Icons.build_circle_outlined, size: 17),
+                        onPressed: (_isStartingWork || _isUpdatingStatus)
+                            ? null
+                            : _handleStartWork,
+                        icon: _isStartingWork
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.primary,
+                                ),
+                              )
+                            : const Icon(Icons.build_circle_outlined, size: 17),
                         label: Text(
-                          'Pengerjaan',
+                          _isStartingWork ? 'Memproses...' : 'Pengerjaan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -330,8 +425,9 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
                     child: SizedBox(
                       height: 48,
                       child: ElevatedButton.icon(
-                        onPressed:
-                            _isUpdatingStatus ? null : _handleStartNavigation,
+                        onPressed: (_isUpdatingStatus || _isStartingWork)
+                            ? null
+                            : _handleStartNavigation,
                         icon: _isUpdatingStatus
                             ? const SizedBox(
                                 width: 16,

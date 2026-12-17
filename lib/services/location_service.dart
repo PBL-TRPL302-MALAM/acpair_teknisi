@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +37,341 @@ class LocationService {
   LocationService._();
 
   static const MethodChannel _channel = MethodChannel('acpair_teknisi/gps');
+
+  static const int minIntervalMinutes = 1;
+  static const int maxIntervalMinutes = 5;
+  static const int defaultIntervalMinutes = 2;
+  static const double minDisplacementMeters = 25.0;
+  static const double _earthRadiusMeters = 6371000.0;
+
+  static const String _intervalPrefsKey = 'gps_sync_interval_minutes';
+  static const String _lastSentLatPrefsKey = 'last_sent_latitude';
+  static const String _lastSentLngPrefsKey = 'last_sent_longitude';
+
+  static Timer? _trackingTimer;
+  static int _intervalMinutes = defaultIntervalMinutes;
+  static bool _isBoundToOrderState = false;
+  static bool _isSyncingToBackend = false;
+  static double? _lastSentLatitude;
+  static double? _lastSentLongitude;
+  static bool _loadedLastSentFromPrefs = false;
+
+  static Future<ApiResponse> Function({
+    required double latitude,
+    required double longitude,
+    int? teknisiId,
+    int? orderId,
+  })? _locationSenderOverride;
+
+  static Future<GeoPoint?> Function({
+    int? activeOrderId,
+    bool syncToBackend,
+  })? _positionFetcherOverride;
+
+  static int get intervalMinutes => _intervalMinutes;
+  static Duration get trackingInterval => Duration(minutes: _intervalMinutes);
+  static bool get isTrackingActive => _trackingTimer?.isActive ?? false;
+  static double? get lastSentLatitude => _lastSentLatitude;
+  static double? get lastSentLongitude => _lastSentLongitude;
+
+  /// Menghitung jarak Haversine dalam satuan meter antara dua koordinat.
+  static double haversineDistanceMeters(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
+    final double dLat = (lat2 - lat1) * (math.pi / 180.0);
+    final double dLng = (lng2 - lng1) * (math.pi / 180.0);
+    final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * (math.pi / 180.0)) *
+            math.cos(lat2 * (math.pi / 180.0)) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    final double c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return _earthRadiusMeters * c;
+  }
+
+  /// Memuat interval pengiriman GPS yang tersimpan (dibatasi 1-5 menit).
+  static Future<int> loadConfiguredIntervalMinutes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final int? saved = prefs.getInt(_intervalPrefsKey);
+      if (saved != null) {
+        _intervalMinutes = saved.clamp(minIntervalMinutes, maxIntervalMinutes);
+      }
+    } catch (_) {}
+    return _intervalMinutes;
+  }
+
+  /// Mengonfigurasi interval pengiriman GPS (1-5 menit, default 2 menit).
+  static Future<void> setIntervalMinutes(
+    int minutes, {
+    bool restartIfActive = true,
+  }) async {
+    final int clamped = minutes.clamp(minIntervalMinutes, maxIntervalMinutes);
+    final bool changed = clamped != _intervalMinutes;
+    _intervalMinutes = clamped;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_intervalPrefsKey, clamped);
+    } catch (_) {}
+
+    if (restartIfActive && changed && isTrackingActive) {
+      stopTracking();
+      startTracking();
+    }
+  }
+
+  /// Menentukan apakah timer pengiriman lokasi boleh berjalan:
+  /// hanya saat teknisi `online` atau sedang dalam pesanan `menuju_lokasi`,
+  /// dan berhenti jika sedang mengerjakan pesanan (`dikerjakan`).
+  static bool isTrackingEligible([OrderState? state]) {
+    final OrderState orderState = state ?? OrderState();
+    final bool hasEnRouteOrder =
+        orderState.pesananAktif.any((o) => o.isEnRoute);
+    if (hasEnRouteOrder) return true;
+
+    final bool hasWorkingOrder =
+        orderState.pesananAktif.any((o) => o.isWorking);
+    if (hasWorkingOrder) return false;
+
+    return orderState.isOnline;
+  }
+
+  static void ensureBoundToOrderState() {
+    if (_isBoundToOrderState) return;
+    _isBoundToOrderState = true;
+    OrderState().addListener(_handleOrderStateChanged);
+  }
+
+  static void _handleOrderStateChanged() {
+    syncTrackingWithOrderState();
+  }
+
+  /// Menyelaraskan status timer GPS dengan state teknisi & pesanan aktif saat ini.
+  static void syncTrackingWithOrderState([OrderState? state]) {
+    ensureBoundToOrderState();
+    if (isTrackingEligible(state)) {
+      startTracking();
+    } else {
+      stopTracking();
+    }
+  }
+
+  /// Menangani transisi status pesanan secara eksplisit agar timer langsung
+  /// berhenti pada `dikerjakan`, `selesai`, atau `dibatalkan`, dan aktif pada `menuju_lokasi`.
+  static void handleOrderStatusChanged(String status, {int? orderId}) {
+    final String normalized = status.trim().toLowerCase();
+    if (normalized == 'dikerjakan' ||
+        normalized == 'sedang_dikerjakan' ||
+        normalized == 'proses' ||
+        normalized == 'in_progress' ||
+        normalized == 'selesai' ||
+        normalized == 'completed' ||
+        normalized == 'dibatalkan' ||
+        normalized == 'batal' ||
+        normalized == 'cancelled' ||
+        normalized == 'ditolak') {
+      stopTracking();
+      return;
+    }
+
+    if (normalized == 'menuju_lokasi' ||
+        normalized == 'otw' ||
+        normalized == 'dalam_perjalanan') {
+      ensureBoundToOrderState();
+      if (_trackingTimer == null || !_trackingTimer!.isActive) {
+        _trackingTimer = Timer.periodic(
+          trackingInterval,
+          (_) => unawaited(_runPeriodicSyncTick()),
+        );
+      }
+    }
+  }
+
+  /// Memulai timer pengiriman lokasi berkala jika memenuhi syarat
+  /// (tidak me-reset timer yang sudah aktif).
+  static void startTracking({bool syncImmediately = false}) {
+    ensureBoundToOrderState();
+    if (!isTrackingEligible()) {
+      stopTracking();
+      return;
+    }
+
+    if (_trackingTimer == null || !_trackingTimer!.isActive) {
+      _trackingTimer = Timer.periodic(
+        trackingInterval,
+        (_) => unawaited(_runPeriodicSyncTick()),
+      );
+    }
+
+    if (syncImmediately) {
+      unawaited(_runPeriodicSyncTick());
+    }
+  }
+
+  /// Menghentikan timer pengiriman lokasi berkala.
+  static void stopTracking() {
+    _trackingTimer?.cancel();
+    _trackingTimer = null;
+  }
+
+  static Future<void> _runPeriodicSyncTick() async {
+    final OrderState orderState = OrderState();
+    if (!isTrackingEligible(orderState)) {
+      stopTracking();
+      return;
+    }
+
+    int? activeOrderId;
+    for (final order in orderState.pesananAktif) {
+      if (order.isEnRoute && order.orderId > 0) {
+        activeOrderId = order.orderId;
+        break;
+      }
+    }
+    activeOrderId ??= orderState.pesananAktif.isNotEmpty &&
+            orderState.pesananAktif.first.orderId > 0
+        ? orderState.pesananAktif.first.orderId
+        : null;
+
+    if (_positionFetcherOverride != null) {
+      await _positionFetcherOverride!(
+        activeOrderId: activeOrderId,
+        syncToBackend: true,
+      );
+      return;
+    }
+
+    await getCurrentTechnicianPosition(
+      activeOrderId: activeOrderId,
+      syncToBackend: true,
+    );
+  }
+
+  static Future<void> _ensureLastSentLoaded() async {
+    if (_loadedLastSentFromPrefs) return;
+    _loadedLastSentFromPrefs = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final double? savedLat = prefs.getDouble(_lastSentLatPrefsKey);
+      final double? savedLng = prefs.getDouble(_lastSentLngPrefsKey);
+      if (_isValidCoord(savedLat, savedLng)) {
+        _lastSentLatitude = savedLat;
+        _lastSentLongitude = savedLng;
+      }
+    } catch (_) {}
+  }
+
+  /// Mengecek apakah koordinat baru bergeser minimal 25 meter dari koordinat
+  /// terakhir yang berhasil dikirim (atau belum pernah dikirim).
+  static Future<bool> shouldSendCoordinates(
+    double latitude,
+    double longitude,
+  ) async {
+    if (!_isValidCoord(latitude, longitude)) return false;
+    await _ensureLastSentLoaded();
+
+    if (!_isValidCoord(_lastSentLatitude, _lastSentLongitude)) {
+      return true;
+    }
+
+    final double distanceMeters = haversineDistanceMeters(
+      _lastSentLatitude!,
+      _lastSentLongitude!,
+      latitude,
+      longitude,
+    );
+    return distanceMeters >= minDisplacementMeters;
+  }
+
+  /// Mengirim lokasi ke API hanya jika koordinat bergeser >= 25 meter dari
+  /// koordinat terakhir yang berhasil dikirim.
+  static Future<bool> syncLocationIfMoved({
+    required double latitude,
+    required double longitude,
+    int? activeOrderId,
+    int? teknisiId,
+  }) async {
+    if (!_isValidCoord(latitude, longitude)) return false;
+    if (_isSyncingToBackend) return false;
+
+    final bool shouldSend = await shouldSendCoordinates(latitude, longitude);
+    if (!shouldSend) return false;
+
+    _isSyncingToBackend = true;
+    try {
+      final sender = _locationSenderOverride ?? ApiService.updateTechnicianLocation;
+      final ApiResponse res = await sender(
+        latitude: latitude,
+        longitude: longitude,
+        orderId: activeOrderId,
+        teknisiId: teknisiId,
+      );
+      if (res.success) {
+        _lastSentLatitude = latitude;
+        _lastSentLongitude = longitude;
+        _loadedLastSentFromPrefs = true;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setDouble(_lastSentLatPrefsKey, latitude);
+          await prefs.setDouble(_lastSentLngPrefsKey, longitude);
+        } catch (_) {}
+        return true;
+      }
+      return false;
+    } finally {
+      _isSyncingToBackend = false;
+    }
+  }
+
+  /// Menghapus cache koordinat terakhir yang berhasil dikirim (mis. saat logout).
+  static Future<void> resetLastSentCoordinates() async {
+    _lastSentLatitude = null;
+    _lastSentLongitude = null;
+    _loadedLastSentFromPrefs = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_lastSentLatPrefsKey);
+      await prefs.remove(_lastSentLngPrefsKey);
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  static void setLocationSenderForTest(
+    Future<ApiResponse> Function({
+      required double latitude,
+      required double longitude,
+      int? teknisiId,
+      int? orderId,
+    })? sender,
+  ) {
+    _locationSenderOverride = sender;
+  }
+
+  @visibleForTesting
+  static void setPositionFetcherForTest(
+    Future<GeoPoint?> Function({
+      int? activeOrderId,
+      bool syncToBackend,
+    })? fetcher,
+  ) {
+    _positionFetcherOverride = fetcher;
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    stopTracking();
+    _intervalMinutes = defaultIntervalMinutes;
+    _isSyncingToBackend = false;
+    _lastSentLatitude = null;
+    _lastSentLongitude = null;
+    _loadedLastSentFromPrefs = false;
+    _locationSenderOverride = null;
+    _positionFetcherOverride = null;
+  }
 
   static bool _isValidCoord(double? lat, double? lng) {
     if (lat == null || lng == null) return false;
@@ -188,12 +524,13 @@ class LocationService {
     } catch (_) {}
 
     // Kirim pembaruan lokasi ke backend Laravel di latar belakang
+    // hanya jika koordinat bergeser >= 25 meter dari pengiriman berhasil terakhir.
     if (syncToBackend) {
       unawaited(
-        ApiService.updateTechnicianLocation(
+        syncLocationIfMoved(
           latitude: resolvedLat,
           longitude: resolvedLng,
-          orderId: activeOrderId,
+          activeOrderId: activeOrderId,
           teknisiId:
               orderState.technician.id > 0 ? orderState.technician.id : null,
         ),

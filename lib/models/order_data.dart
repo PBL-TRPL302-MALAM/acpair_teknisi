@@ -346,6 +346,7 @@ class OrderModel {
   final String distance;
   final double? jarakKm;
   final int? etaMenit;
+  final String etaText;
   final String time;
   final String price;
   final double totalBiaya;
@@ -381,6 +382,7 @@ class OrderModel {
     this.distance = '',
     this.jarakKm,
     this.etaMenit,
+    this.etaText = '',
     required this.time,
     required this.price,
     this.totalBiaya = 0,
@@ -433,6 +435,11 @@ class OrderModel {
       normalizedStatus == 'sedang_dikerjakan' ||
       normalizedStatus == 'proses' ||
       normalizedStatus == 'in_progress';
+
+  bool get isEnRoute =>
+      normalizedStatus == 'menuju_lokasi' ||
+      normalizedStatus == 'otw' ||
+      normalizedStatus == 'dalam_perjalanan';
 
   bool get isWorking =>
       normalizedStatus == 'dikerjakan' ||
@@ -965,17 +972,53 @@ class OrderModel {
       ),
     ];
 
-    final dynamic rawJarakKm = json['jarak_km'] ?? json['distance_km'];
-    final double? parsedJarakKm = rawJarakKm != null
-        ? _parseDouble(rawJarakKm, fallback: -1.0)
-        : null;
-    final double? validJarakKm =
-        (parsedJarakKm != null && parsedJarakKm >= 0) ? parsedJarakKm : null;
+    final dynamic rawJarakKm =
+        json['jarak_km'] ?? json['distance_km'] ?? json['jarak'] ?? json['distance'];
+    double? validJarakKm;
+    if (rawJarakKm != null) {
+      if (rawJarakKm is num) {
+        final double d = rawJarakKm.toDouble();
+        if (!d.isNaN && d >= 0) validJarakKm = d;
+      } else {
+        final String cleaned = rawJarakKm
+            .toString()
+            .toLowerCase()
+            .replaceAll('km', '')
+            .replaceAll(',', '.')
+            .trim();
+        final double? parsed = double.tryParse(cleaned);
+        if (parsed != null && !parsed.isNaN && parsed >= 0) {
+          validJarakKm = parsed;
+        }
+      }
+    }
 
-    final dynamic rawEtaMenit =
-        json['estimasi_eta_menit'] ?? json['eta_minutes'];
-    final int parsedEtaMenit =
+    final dynamic rawEtaMenit = json['estimasi_eta_menit'] ??
+        json['eta_minutes'] ??
+        json['estimasi_waktu_tiba_menit'] ??
+        json['eta_menit'] ??
+        json['estimasi_menit'];
+    int parsedEtaMenit =
         rawEtaMenit != null ? _parseInt(rawEtaMenit, fallback: 0) : 0;
+
+    final String rawEtaText = (_firstNonEmpty([
+              json['estimasi_waktu_tiba'],
+              json['estimasi_eta'],
+              json['eta'],
+            ]) ??
+            '')
+        .toString()
+        .trim();
+
+    if (parsedEtaMenit <= 0 && rawEtaText.isNotEmpty) {
+      final RegExpMatch? match = RegExp(r'(\d+)').firstMatch(rawEtaText);
+      if (match != null) {
+        final int? extracted = int.tryParse(match.group(1) ?? '');
+        if (extracted != null && extracted > 0 && !rawEtaText.contains('jam')) {
+          parsedEtaMenit = extracted;
+        }
+      }
+    }
     final int? validEtaMenit = parsedEtaMenit > 0 ? parsedEtaMenit : null;
 
     final String resolvedDistanceStr = (_firstNonEmpty([
@@ -1000,6 +1043,7 @@ class OrderModel {
       distance: resolvedDistanceStr,
       jarakKm: validJarakKm,
       etaMenit: validEtaMenit,
+      etaText: rawEtaText,
       time: formatDateTimeDisplay(rawTime),
       price: formatRupiah(displayCost),
       totalBiaya: displayCost,
@@ -1030,6 +1074,22 @@ class OrderModel {
   /// dan koordinat lokasi pelanggan (`lokasi_lat`, `lokasi_lng` / `latitude`, `longitude`)
   /// menggunakan rumus Haversine tanpa batas maksimum palsu 45.0 km dan tanpa koordinat dummy.
   double? calculateRouteDistanceKm({double? techLat, double? techLng}) {
+    // Prioritaskan jarak dari respons API jika tersedia.
+    if (jarakKm != null && !jarakKm!.isNaN && jarakKm! >= 0) {
+      if (jarakKm! < 0.05) return 0.1;
+      return double.parse(jarakKm!.toStringAsFixed(1));
+    }
+
+    if (distance.isNotEmpty) {
+      final cleaned =
+          distance.toLowerCase().replaceAll('km', '').replaceAll(',', '.').trim();
+      final parsed = double.tryParse(cleaned);
+      if (parsed != null && parsed >= 0) {
+        if (parsed < 0.05) return 0.1;
+        return double.parse(parsed.toStringAsFixed(1));
+      }
+    }
+
     final double? destLat = latitude;
     final double? destLng = longitude;
     final double? originLat = techLat ?? OrderState().technician.latitude;
@@ -1063,20 +1123,6 @@ class OrderModel {
       return double.parse(straightKm.toStringAsFixed(1));
     }
 
-    if (jarakKm != null && !jarakKm!.isNaN && jarakKm! >= 0) {
-      return double.parse(jarakKm!.toStringAsFixed(1));
-    }
-
-    if (distance.isNotEmpty) {
-      final cleaned =
-          distance.toLowerCase().replaceAll('km', '').replaceAll(',', '.').trim();
-      final parsed = double.tryParse(cleaned);
-      if (parsed != null && parsed >= 0) {
-        if (parsed < 0.05) return 0.1;
-        return double.parse(parsed.toStringAsFixed(1));
-      }
-    }
-
     return null;
   }
 
@@ -1092,12 +1138,17 @@ class OrderModel {
   }
 
   int? estimateEtaMinutes({double? techLat, double? techLng}) {
+    // Prioritaskan estimasi waktu tiba (menit) dari respons API jika tersedia.
+    if (etaMenit != null && etaMenit! > 0) {
+      return etaMenit;
+    }
+
     final double? km = calculateRouteDistanceKm(
       techLat: techLat,
       techLng: techLng,
     );
     if (km == null) {
-      return etaMenit;
+      return null;
     }
     // Kecepatan rata-rata kendaraan teknisi dalam kota ~25 km/jam (+2 menit persiapan)
     final int mins = ((km / 25.0) * 60.0).ceil() + 2;
@@ -1106,7 +1157,9 @@ class OrderModel {
 
   String formattedEta({double? techLat, double? techLng}) {
     final int? mins = estimateEtaMinutes(techLat: techLat, techLng: techLng);
-    if (mins == null) return 'Menghitung...';
+    if (mins == null) {
+      return etaText.isNotEmpty ? etaText : 'Menghitung...';
+    }
     if (mins >= 60) {
       final int hours = mins ~/ 60;
       final int remMins = mins % 60;
@@ -1124,8 +1177,14 @@ class OrderModel {
       techLat: techLat,
       techLng: techLng,
     );
-    if (km == null || mins == null) {
+    if (km == null) {
       return 'Cek Rute';
+    }
+    if (mins == null) {
+      if (etaText.isNotEmpty) {
+        return '${km.toStringAsFixed(1)} km ($etaText)';
+      }
+      return '${km.toStringAsFixed(1)} km';
     }
     final String etaCompact = mins >= 60
         ? '${mins ~/ 60}j${mins % 60 > 0 ? ' ${mins % 60}m' : ''}'
@@ -1137,6 +1196,9 @@ class OrderModel {
     String? status,
     double? rating,
     String? review,
+    String? paymentMethod,
+    String? statusPembayaran,
+    String? transactionId,
   }) {
     return OrderModel(
       orderId: orderId,
@@ -1149,6 +1211,7 @@ class OrderModel {
       distance: distance,
       jarakKm: jarakKm,
       etaMenit: etaMenit,
+      etaText: etaText,
       time: time,
       price: price,
       totalBiaya: totalBiaya,
@@ -1157,9 +1220,9 @@ class OrderModel {
       biayaFinal: biayaFinal,
       notes: notes,
       landmark: landmark,
-      paymentMethod: paymentMethod,
-      statusPembayaran: statusPembayaran,
-      transactionId: transactionId,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      statusPembayaran: statusPembayaran ?? this.statusPembayaran,
+      transactionId: transactionId ?? this.transactionId,
       unitCount: unitCount,
       acType: acType,
       merkAc: merkAc,
@@ -1470,6 +1533,19 @@ class OrderState extends ChangeNotifier {
     jumlahSelesai =
         apiSelesai > completedInHistory ? apiSelesai : completedInHistory;
 
+    notifyListeners();
+  }
+
+  /// Memperbarui daftar pesanan masuk (`pesananTersedia`) secara langsung
+  /// dari respons endpoint `GET /api/orders/available`.
+  void applyAvailableOrders(List<dynamic> rawOrders) {
+    final List<OrderModel> parsedTersedia = (isOnline && technician.isApproved)
+        ? _parseOrderList(
+            rawOrders,
+          ).where((o) => !isOrderRejectedLocally(o)).toList()
+        : <OrderModel>[];
+    pesananTersedia = parsedTersedia;
+    jumlahPesananMasuk = parsedTersedia.length;
     notifyListeners();
   }
 

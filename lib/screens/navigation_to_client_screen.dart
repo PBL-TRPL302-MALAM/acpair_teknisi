@@ -20,7 +20,6 @@ class NavigationToClientScreen extends StatefulWidget {
 
 class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
   final OrderState _orderState = OrderState();
-  Timer? _gpsPollingTimer;
   OrderModel? _freshOrder;
   double? _techLat;
   double? _techLng;
@@ -52,7 +51,6 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
 
   @override
   void dispose() {
-    _gpsPollingTimer?.cancel();
     super.dispose();
   }
 
@@ -62,11 +60,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
       _refreshGps(),
       _fetchFreshOrder(),
     ]);
-    _gpsPollingTimer?.cancel();
-    _gpsPollingTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _refreshGps(),
-    );
+    LocationService.syncTrackingWithOrderState(_orderState);
   }
 
   Future<void> _fetchFreshOrder() async {
@@ -82,7 +76,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
   Future<void> _refreshGps() async {
     final GeoPoint? pt = await LocationService.getCurrentTechnicianPosition(
       activeOrderId: _order.orderId > 0 ? _order.orderId : null,
-      syncToBackend: true,
+      syncToBackend: LocationService.isTrackingEligible(_orderState),
     );
     if (!mounted || pt == null || !pt.isValid) return;
     setState(() {

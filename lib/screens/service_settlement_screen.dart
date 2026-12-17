@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
@@ -17,11 +19,14 @@ class ServiceSettlementScreen extends StatefulWidget {
 }
 
 class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
+  final ImagePicker _imagePicker = ImagePicker();
   late OrderModel _order;
   List<TemuanModel> _temuanList = <TemuanModel>[];
   bool _isLoading = false;
   bool _isConfirmingPayment = false;
   bool _isPaid = false;
+  XFile? _proofImage;
+  String _selectedMethod = 'qris';
 
   @override
   void initState() {
@@ -29,6 +34,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     _order = widget.order ?? OrderState().incomingOrder;
     _temuanList = List<TemuanModel>.from(_order.temuanList);
     _isPaid = _order.isPaid;
+    _selectedMethod = _order.isCashPayment ? 'tunai' : 'qris';
     _refreshSettlementData(showLoading: true);
   }
 
@@ -96,7 +102,98 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     });
   }
 
-  Future<void> _handleConfirmCashPayment() async {
+  Future<void> _pickProofImage(ImageSource source) async {
+    try {
+      final XFile? picked = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 80,
+        maxWidth: 1600,
+      );
+      if (!mounted || picked == null) return;
+      setState(() {
+        _proofImage = picked;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal mengambil gambar bukti pembayaran.'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  void _showChangePhotoSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2E8F0),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Pilih Sumber Bukti Pembayaran',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined,
+                    color: AppColors.primary),
+                title: Text(
+                  'Ambil Foto dari Kamera',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickProofImage(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined,
+                    color: AppColors.primary),
+                title: Text(
+                  'Pilih Gambar dari Galeri',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickProofImage(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleConfirmPayment() async {
     if (_isConfirmingPayment || _order.orderId <= 0) return;
 
     setState(() {
@@ -106,15 +203,25 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     try {
       final result = await ApiService.konfirmasiPembayaranTunai(
         orderId: _order.orderId,
-        metode: 'tunai',
+        metode: _selectedMethod,
+        buktiPembayaranPath: _proofImage?.path,
       );
 
       if (!mounted) return;
 
       if (result.success) {
+        final String trxId =
+            (result.data?['transaction_id'] ?? _order.transactionId).toString();
         setState(() {
           _isPaid = true;
+          _order = _order.copyWith(
+            paymentMethod: _selectedMethod,
+            statusPembayaran: 'settlement',
+            transactionId: trxId,
+          );
         });
+        OrderState().selectedOrder = _order;
+
         await _refreshSettlementData(showLoading: false);
         await ApiService.getDashboard().then((dash) {
           if (dash.success && dash.data != null) {
@@ -256,7 +363,13 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
 
               const SizedBox(height: 16),
 
-              // 4. Metode & Konfirmasi Pembayaran Tunai
+              // 4. QRIS Statis untuk di-scan pelanggan
+              if (!_isPaid) ...[
+                _buildStaticQrisCard(),
+                const SizedBox(height: 16),
+              ],
+
+              // 5. Metode, Bukti Pembayaran & Konfirmasi Pembayaran
               _buildPaymentMethodCard(),
 
               const SizedBox(height: 24),
@@ -576,10 +689,123 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     );
   }
 
+  Widget _buildStaticQrisCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.qr_code_2_rounded,
+                  color: AppColors.primary,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'QRIS Statis AcPair',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Tunjukkan QRIS ini untuk di-scan pelanggan',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/images/qris_acpair.jpeg',
+                height: 260,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.qr_code_2_rounded,
+                        size: 56,
+                        color: AppColors.textMuted,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Gambar QRIS tidak ditemukan',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              'Nominal Tagihan: ${OrderModel.formatRupiah(_biayaFinal)}',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPaymentMethodCard() {
-    final bool isCash = _order.isCashPayment;
-    final String methodDisplay =
-        isCash ? 'Tunai (Cash)' : _order.paymentMethod.toUpperCase();
+    final String methodDisplay = _selectedMethod == 'qris'
+        ? 'QRIS Statis'
+        : (_selectedMethod == 'tunai'
+            ? 'Tunai (Cash)'
+            : _selectedMethod.toUpperCase());
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -601,7 +827,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  isCash
+                  _selectedMethod == 'tunai'
                       ? Icons.payments_outlined
                       : Icons.qr_code_2_rounded,
                   color: AppColors.primary,
@@ -687,31 +913,174 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                 ],
               ),
             )
-          else if (isCash) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: Text(
-                'Terima uang tunai sebesar ${OrderModel.formatRupiah(_biayaFinal)} dari pelanggan, lalu tekan tombol konfirmasi di bawah ini.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  color: const Color(0xFF92400E),
-                  height: 1.35,
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: Center(
+                      child: Text(
+                        'QRIS Statis',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    selected: _selectedMethod == 'qris',
+                    onSelected: (_) {
+                      setState(() => _selectedMethod = 'qris');
+                    },
+                    selectedColor: const Color(0xFFE0F2FE),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ChoiceChip(
+                    label: Center(
+                      child: Text(
+                        'Tunai (Cash)',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    selected: _selectedMethod == 'tunai',
+                    onSelected: (_) {
+                      setState(() => _selectedMethod = 'tunai');
+                    },
+                    selectedColor: const Color(0xFFE0F2FE),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
+            Text(
+              'Bukti Pembayaran (Opsional)',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_proofImage == null)
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isConfirmingPayment
+                          ? null
+                          : () => _pickProofImage(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                      label: Text(
+                        'Kamera',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(color: AppColors.primary),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isConfirmingPayment
+                          ? null
+                          : () => _pickProofImage(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined, size: 17),
+                      label: Text(
+                        'Galeri',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(color: AppColors.primary),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  File(_proofImage!.path),
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed:
+                          _isConfirmingPayment ? null : _showChangePhotoSheet,
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                      label: Text(
+                        'Ganti Foto',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(color: AppColors.primary),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isConfirmingPayment
+                          ? null
+                          : () => setState(() => _proofImage = null),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                      label: Text(
+                        'Hapus Foto',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        side: const BorderSide(color: AppColors.error),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               height: 46,
               child: ElevatedButton.icon(
-                onPressed:
-                    _isConfirmingPayment ? null : _handleConfirmCashPayment,
+                onPressed: _isConfirmingPayment ? null : _handleConfirmPayment,
                 icon: _isConfirmingPayment
                     ? const SizedBox(
                         width: 18,
@@ -721,11 +1090,11 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.payments_rounded, size: 18),
+                    : const Icon(Icons.check_circle_outline_rounded, size: 18),
                 label: Text(
                   _isConfirmingPayment
                       ? 'Mengonfirmasi...'
-                      : 'Konfirmasi Pembayaran Tunai',
+                      : 'Konfirmasi Pembayaran',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,

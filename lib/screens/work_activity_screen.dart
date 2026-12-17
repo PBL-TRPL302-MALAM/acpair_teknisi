@@ -75,12 +75,33 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
 
     final int? teknisiId =
         _orderState.technician.id > 0 ? _orderState.technician.id : null;
-    final result = await ApiService.getDashboard(teknisiId: teknisiId);
+    final results = await Future.wait([
+      ApiService.getDashboard(teknisiId: teknisiId),
+      ApiService.getAvailableOrders(teknisiId: teknisiId),
+    ]);
 
     if (!mounted) return;
 
+    final result = results[0];
+    final availableRes = results[1];
+
     if (result.success && result.data != null) {
       _orderState.applyDashboardData(result.data!);
+      if (availableRes.success && availableRes.data != null) {
+        final dynamic rawOrders = availableRes.data!['orders'];
+        if (rawOrders is List) {
+          _orderState.applyAvailableOrders(rawOrders);
+        }
+      }
+      setState(() {
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } else if (availableRes.success && availableRes.data != null) {
+      final dynamic rawOrders = availableRes.data!['orders'];
+      if (rawOrders is List) {
+        _orderState.applyAvailableOrders(rawOrders);
+      }
       setState(() {
         _isLoading = false;
         _errorMessage = null;

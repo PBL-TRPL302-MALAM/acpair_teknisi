@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/order_data.dart';
+import 'location_service.dart';
 
 class ApiResponse {
   final bool success;
@@ -1123,6 +1124,102 @@ class ApiService {
     return <dynamic>[];
   }
 
+  /// GET /orders/available
+  static Future<ApiResponse> getAvailableOrders({
+    int? teknisiId,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final int resolvedId = _resolveStoredUserId(prefs, userId: teknisiId);
+    final String authToken = prefs.getString('token') ?? '';
+
+    if (authToken.trim().isEmpty) {
+      return const ApiResponse(
+        success: false,
+        message: 'Sesi atau token teknisi tidak ditemukan. Silakan login ulang.',
+      );
+    }
+
+    final Map<String, String> query = <String, String>{};
+    if (resolvedId > 0) {
+      query['teknisi_id'] = '$resolvedId';
+    }
+    final double? lat =
+        latitude ?? OrderState().technician.latitude ?? prefs.getDouble('last_latitude');
+    final double? lng =
+        longitude ?? OrderState().technician.longitude ?? prefs.getDouble('last_longitude');
+    if (lat != null &&
+        lng != null &&
+        !lat.isNaN &&
+        !lng.isNaN &&
+        lat.abs() > 0.0001 &&
+        lng.abs() > 0.0001) {
+      query['latitude'] = lat.toString();
+      query['longitude'] = lng.toString();
+    }
+
+    final uri = Uri.parse('$baseUrl/orders/available').replace(
+      queryParameters: query.isNotEmpty ? query : null,
+    );
+
+    try {
+      final response = await http
+          .get(uri, headers: _headers(token: authToken))
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        final Map<String, dynamic>? dataMap = _asMap(body['data']);
+        final List<dynamic> orders = _asList(
+          body['data'] is List
+              ? body['data']
+              : (dataMap?['orders'] ??
+                  dataMap?['available_orders'] ??
+                  dataMap?['pesanan_tersedia'] ??
+                  body['orders'] ??
+                  body['available_orders'] ??
+                  body['pesanan_tersedia']),
+        );
+
+        return ApiResponse(
+          success: true,
+          message:
+              (body['message'] ?? 'Daftar pesanan tersedia berhasil dimuat.')
+                  .toString(),
+          data: <String, dynamic>{'orders': orders},
+          statusCode: response.statusCode,
+        );
+      }
+
+      await _handleUnauthorizedIfNeeded(response.statusCode, body);
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memuat pesanan tersedia (kode ${response.statusCode}).',
+        ),
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
   /// GET /teknisi/{id}/orders
   static Future<ApiResponse> getTechnicianOrders({int? teknisiId}) async {
     final prefs = await SharedPreferences.getInstance();
@@ -1947,6 +2044,7 @@ class ApiService {
               body['success'] != false);
 
       if (isSuccess) {
+        LocationService.handleOrderStatusChanged(status, orderId: orderId);
         return ApiResponse(
           success: true,
           message:
@@ -2238,11 +2336,12 @@ class ApiService {
     );
   }
 
-  /// POST /orders/{id}/bayar
+  /// POST /orders/{id}/bayar (mendukung JSON atau multipart dengan bukti_pembayaran)
   static Future<ApiResponse> konfirmasiPembayaranTunai({
     required int orderId,
     int? teknisiId,
     String metode = 'tunai',
+    String? buktiPembayaranPath,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final int resolvedTeknisiId = teknisiId ?? prefs.getInt('id') ?? 0;
@@ -2256,20 +2355,39 @@ class ApiService {
     }
 
     final uri = Uri.parse('$baseUrl/orders/$orderId/bayar');
+    final String trimmedPath = (buktiPembayaranPath ?? '').trim();
 
     try {
-      final response = await http
-          .post(
-            uri,
-            headers: _headers(token: authToken),
-            body: jsonEncode({
-              'metode': metode,
-              'metode_pembayaran': metode,
-              'dikonfirmasi_oleh': resolvedTeknisiId,
-              'teknisi_id': resolvedTeknisiId,
-            }),
-          )
-          .timeout(_timeout);
+      final http.Response response;
+      if (trimmedPath.isNotEmpty) {
+        final request = http.MultipartRequest('POST', uri);
+        request.headers['Accept'] = 'application/json';
+        if (authToken.isNotEmpty) {
+          request.headers['Authorization'] = 'Bearer $authToken';
+        }
+        request.fields['metode'] = metode;
+        request.fields['metode_pembayaran'] = metode;
+        request.fields['dikonfirmasi_oleh'] = resolvedTeknisiId.toString();
+        request.fields['teknisi_id'] = resolvedTeknisiId.toString();
+        request.files.add(
+          await http.MultipartFile.fromPath('bukti_pembayaran', trimmedPath),
+        );
+        final streamed = await request.send().timeout(_timeout);
+        response = await http.Response.fromStream(streamed);
+      } else {
+        response = await http
+            .post(
+              uri,
+              headers: _headers(token: authToken),
+              body: jsonEncode({
+                'metode': metode,
+                'metode_pembayaran': metode,
+                'dikonfirmasi_oleh': resolvedTeknisiId,
+                'teknisi_id': resolvedTeknisiId,
+              }),
+            )
+            .timeout(_timeout);
+      }
 
       final body = _tryDecodeJson(response.body);
       final bool isSuccess = body['success'] == true ||
@@ -2812,6 +2930,8 @@ class ApiService {
 
   /// Hapus data sesi saat logout
   static Future<void> clearSession() async {
+    LocationService.stopTracking();
+    await LocationService.resetLastSentCoordinates();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('token');
     await prefs.remove('id');

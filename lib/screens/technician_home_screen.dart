@@ -24,7 +24,6 @@ class TechnicianHomeScreen extends StatefulWidget {
 class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   final OrderState _orderState = OrderState();
   final ScrollController _scrollController = ScrollController();
-  Timer? _gpsPollingTimer;
   bool _isLoadingDashboard = true;
   bool _isUpdatingStatus = false;
   bool _isScrolled = false;
@@ -54,18 +53,14 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
   void dispose() {
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
-    _gpsPollingTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _startPeriodicGpsSync() async {
+    await LocationService.loadConfiguredIntervalMinutes();
     await LocationService.requestPermission();
+    LocationService.syncTrackingWithOrderState(_orderState);
     await _syncGpsPosition();
-    _gpsPollingTimer?.cancel();
-    _gpsPollingTimer = Timer.periodic(
-      const Duration(seconds: 8),
-      (_) => _syncGpsPosition(),
-    );
   }
 
   Future<void> _syncGpsPosition() async {
@@ -76,7 +71,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
         : null;
     final GeoPoint? point = await LocationService.getCurrentTechnicianPosition(
       activeOrderId: activeOrderId,
-      syncToBackend: _orderState.isOnline || activeOrderId != null,
+      syncToBackend: LocationService.isTrackingEligible(_orderState),
     );
     if (mounted && !hadCoords && point != null && point.isValid && _orderState.isOnline) {
       await _fetchDashboard(showLoading: false);
@@ -151,12 +146,33 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
 
     final int? teknisiId =
         _orderState.technician.id > 0 ? _orderState.technician.id : null;
-    final result = await ApiService.getDashboard(teknisiId: teknisiId);
+    final results = await Future.wait([
+      ApiService.getDashboard(teknisiId: teknisiId),
+      ApiService.getAvailableOrders(teknisiId: teknisiId),
+    ]);
 
     if (!mounted) return;
 
+    final result = results[0];
+    final availableRes = results[1];
+
     if (result.success && result.data != null) {
       _orderState.applyDashboardData(result.data!);
+      if (availableRes.success && availableRes.data != null) {
+        final dynamic rawOrders = availableRes.data!['orders'];
+        if (rawOrders is List) {
+          _orderState.applyAvailableOrders(rawOrders);
+        }
+      }
+      setState(() {
+        _isLoadingDashboard = false;
+        _dashboardError = null;
+      });
+    } else if (availableRes.success && availableRes.data != null) {
+      final dynamic rawOrders = availableRes.data!['orders'];
+      if (rawOrders is List) {
+        _orderState.applyAvailableOrders(rawOrders);
+      }
       setState(() {
         _isLoadingDashboard = false;
         _dashboardError = null;

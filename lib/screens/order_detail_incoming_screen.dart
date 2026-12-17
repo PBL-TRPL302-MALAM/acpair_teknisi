@@ -22,7 +22,6 @@ class OrderDetailIncomingScreen extends StatefulWidget {
 
 class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
   final OrderState _orderState = OrderState();
-  Timer? _gpsPollingTimer;
   OrderModel? _freshOrder;
   double? _techLat;
   double? _techLng;
@@ -77,22 +76,16 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
 
   @override
   void dispose() {
-    _gpsPollingTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _initRealtimeTracking() async {
     await LocationService.requestPermission();
     await Future.wait([
-      _refreshTechnicianGps(syncToBackend: true),
+      _refreshTechnicianGps(syncToBackend: false),
       _fetchFreshOrderCoordinates(),
     ]);
-
-    _gpsPollingTimer?.cancel();
-    _gpsPollingTimer = Timer.periodic(
-      const Duration(seconds: 6),
-      (_) => _refreshTechnicianGps(syncToBackend: true),
-    );
+    LocationService.syncTrackingWithOrderState(_orderState);
   }
 
   Future<void> _fetchFreshOrderCoordinates() async {
@@ -247,10 +240,10 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
       );
       if (_resolvedTechLat != null && _resolvedTechLng != null) {
         unawaited(
-          ApiService.updateTechnicianLocation(
+          LocationService.syncLocationIfMoved(
             latitude: _resolvedTechLat!,
             longitude: _resolvedTechLng!,
-            orderId: order.orderId,
+            activeOrderId: order.orderId,
             teknisiId:
                 _orderState.technician.id > 0 ? _orderState.technician.id : null,
           ),
