@@ -450,6 +450,12 @@ class OrderModel {
   bool get isCompleted =>
       normalizedStatus == 'selesai' || normalizedStatus == 'completed';
 
+  bool get isUnpaidCompleted => isCompleted && !isPaid;
+
+  bool get isFinishedForHistory => (isCompleted && isPaid) || isCancelled;
+
+  bool get belongsInActiveTab => isActiveRunning || isUnpaidCompleted;
+
   bool get isCancelled =>
       normalizedStatus == 'dibatalkan' ||
       normalizedStatus == 'batal' ||
@@ -1327,7 +1333,8 @@ class OrderState extends ChangeNotifier {
   }
 
   bool get hasIncomingOrder => pesananTersedia.isNotEmpty;
-  bool get hasActiveOrder => pesananAktif.isNotEmpty;
+  bool get hasActiveOrder => pesananAktif.any((o) => o.belongsInActiveTab);
+  bool get hasUnpaidOrder => pesananAktif.any((o) => o.isUnpaidCompleted);
   bool get isDeactivated => technician.isDeactivated;
   int get completedCount => jumlahSelesai;
   int get inProgressCount => jumlahProses;
@@ -1501,18 +1508,35 @@ class OrderState extends ChangeNotifier {
     );
 
     final List<OrderModel> activeRunning = <OrderModel>[];
-    final List<OrderModel> mergedHistory = List<OrderModel>.from(parsedRiwayat);
+    final List<OrderModel> mergedHistory = <OrderModel>[];
+
+    bool containsOrder(List<OrderModel> list, OrderModel target) {
+      return list.any(
+        (item) =>
+            (target.orderId > 0 && item.orderId == target.orderId) ||
+            (target.orderId == 0 && item.id == target.id),
+      );
+    }
 
     for (final order in parsedAktif) {
-      if (order.isActiveRunning) {
-        activeRunning.add(order);
-      } else if (order.isCompleted || order.isCancelled) {
-        final bool alreadyInHistory = mergedHistory.any(
-          (h) =>
-              (order.orderId > 0 && h.orderId == order.orderId) ||
-              (order.orderId == 0 && h.id == order.id),
-        );
-        if (!alreadyInHistory) {
+      if (order.belongsInActiveTab) {
+        if (!containsOrder(activeRunning, order)) {
+          activeRunning.add(order);
+        }
+      } else if (order.isFinishedForHistory) {
+        if (!containsOrder(mergedHistory, order)) {
+          mergedHistory.add(order);
+        }
+      }
+    }
+
+    for (final order in parsedRiwayat) {
+      if (order.isUnpaidCompleted || order.isActiveRunning) {
+        if (!containsOrder(activeRunning, order)) {
+          activeRunning.add(order);
+        }
+      } else if (order.isFinishedForHistory) {
+        if (!containsOrder(mergedHistory, order)) {
           mergedHistory.add(order);
         }
       }
@@ -1524,14 +1548,8 @@ class OrderState extends ChangeNotifier {
 
     jumlahPesananMasuk = parsedTersedia.length;
     jumlahProses = activeRunning.length;
-    final int completedInHistory =
-        mergedHistory.where((o) => o.isCompleted).length;
-    final int apiSelesai = OrderModel._parseInt(
-      data['jumlah_selesai'],
-      fallback: completedInHistory,
-    );
     jumlahSelesai =
-        apiSelesai > completedInHistory ? apiSelesai : completedInHistory;
+        mergedHistory.where((o) => o.isCompleted && o.isPaid).length;
 
     notifyListeners();
   }
@@ -1583,7 +1601,7 @@ class OrderState extends ChangeNotifier {
     if (ordersRaw != null) {
       final List<OrderModel> parsedOrders = _parseOrderList(ordersRaw);
       final List<OrderModel> filteredHistory = parsedOrders
-          .where((o) => o.isCompleted || o.isCancelled)
+          .where((o) => o.isFinishedForHistory)
           .map((o) {
         final Map<String, dynamic>? rev = reviewByOrderId[o.orderId];
         if (rev == null) return o;
@@ -1606,8 +1624,32 @@ class OrderState extends ChangeNotifier {
         );
       }).toList();
 
+      final List<OrderModel> unpaidOrRunning =
+          parsedOrders.where((o) => o.belongsInActiveTab).toList();
+      if (unpaidOrRunning.isNotEmpty) {
+        final List<OrderModel> updatedActive =
+            List<OrderModel>.from(pesananAktif);
+        for (final activeOrder in unpaidOrRunning) {
+          final int idx = updatedActive.indexWhere(
+            (existing) =>
+                (activeOrder.orderId > 0 &&
+                    existing.orderId == activeOrder.orderId) ||
+                (activeOrder.orderId == 0 && existing.id == activeOrder.id),
+          );
+          if (idx >= 0) {
+            updatedActive[idx] = activeOrder;
+          } else {
+            updatedActive.add(activeOrder);
+          }
+        }
+        updatedActive.removeWhere((o) => o.isFinishedForHistory);
+        pesananAktif = updatedActive;
+        jumlahProses = updatedActive.length;
+      }
+
       riwayatPesanan = filteredHistory;
-      jumlahSelesai = filteredHistory.where((o) => o.isCompleted).length;
+      jumlahSelesai =
+          filteredHistory.where((o) => o.isCompleted && o.isPaid).length;
     } else if (reviewByOrderId.isNotEmpty) {
       riwayatPesanan = riwayatPesanan.map((o) {
         final Map<String, dynamic>? rev = reviewByOrderId[o.orderId];

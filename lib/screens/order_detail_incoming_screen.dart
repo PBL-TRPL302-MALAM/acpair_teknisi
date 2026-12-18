@@ -182,9 +182,17 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
     final OrderModel order = _order;
     if (_isAccepting) return;
 
+    if (_orderState.hasUnpaidOrder) {
+      _showSnackBar(
+        'Anda masih memiliki pesanan selesai yang belum lunas. Selesaikan konfirmasi pembayaran terlebih dahulu sebelum menerima pesanan baru.',
+        isError: true,
+      );
+      return;
+    }
+
     if (_orderState.hasActiveOrder) {
       _showSnackBar(
-        'Selesaikan pesanan aktif terlebih dahulu (maksimal 1 pesanan aktif per teknisi).',
+        'Selesaikan pesanan aktif terlebih dahulu sebelum menerima pesanan baru.',
         isError: true,
       );
       return;
@@ -215,7 +223,9 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
 
       if (!result.success) {
         _showSnackBar(result.message, isError: true);
-        if (result.statusCode == 409 || result.statusCode == 404) {
+        if (result.statusCode == 409 ||
+            result.statusCode == 422 ||
+            result.statusCode == 404) {
           final int? teknisiId =
               _orderState.technician.id > 0 ? _orderState.technician.id : null;
           final dashRes = await ApiService.getDashboard(teknisiId: teknisiId);
@@ -225,7 +235,7 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
           final bool stillAvailable = _orderState.pesananTersedia.any(
             (o) => o.orderId == order.orderId,
           );
-          if (mounted && !stillAvailable) {
+          if (mounted && !stillAvailable && result.statusCode != 422) {
             Navigator.pop(context, 'taken');
           }
         }
@@ -1288,7 +1298,9 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Anda masih memiliki 1 pesanan aktif. Selesaikan terlebih dahulu sebelum menerima pesanan baru.',
+                        _orderState.hasUnpaidOrder
+                            ? 'Anda masih memiliki pesanan selesai yang belum lunas. Konfirmasikan pembayaran terlebih dahulu sebelum menerima pesanan baru.'
+                            : 'Anda masih memiliki 1 pesanan aktif. Selesaikan dan lunasi terlebih dahulu sebelum menerima pesanan baru.',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

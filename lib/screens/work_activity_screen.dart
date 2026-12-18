@@ -225,9 +225,16 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
       listenable: _orderState,
       builder: (context, _) {
         final bool isOnline = _orderState.isOnline;
+        final List<OrderModel> activeOrders = _orderState.pesananAktif
+            .where((o) => o.belongsInActiveTab)
+            .toList();
+        final List<OrderModel> finishedHistory = _orderState.riwayatPesanan
+            .where((o) => o.isFinishedForHistory)
+            .toList();
         final int activeBadgeCount =
             (isOnline ? _orderState.pesananTersedia.length : 0) +
-                _orderState.pesananAktif.length;
+                activeOrders.length;
+        final int historyBadgeCount = finishedHistory.length;
 
         return Scaffold(
           backgroundColor: const Color(0xFFF3F7FB),
@@ -251,7 +258,10 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
               child: Column(
                 children: [
                   // 1. Sticky Top Bar with Tactile Segmented Tab Switcher
-                  _buildStickyTopBar(activeBadgeCount: activeBadgeCount),
+                  _buildStickyTopBar(
+                    activeBadgeCount: activeBadgeCount,
+                    historyBadgeCount: historyBadgeCount,
+                  ),
 
                   // 2. Scrollable Tab Content
                   Expanded(
@@ -275,7 +285,10 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
     );
   }
 
-  Widget _buildStickyTopBar({required int activeBadgeCount}) {
+  Widget _buildStickyTopBar({
+    required int activeBadgeCount,
+    required int historyBadgeCount,
+  }) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       width: double.infinity,
@@ -494,6 +507,30 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                                             : const Color(0xFF64748B),
                                       ),
                                     ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _selectedTab == 1
+                                            ? const Color(0xFFE3F0FF)
+                                            : const Color(0xFFE2E8F0),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '$historyBadgeCount',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: _selectedTab == 1
+                                              ? const Color(0xFF005BB5)
+                                              : const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -523,7 +560,9 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
     final bool isDeactivated = _orderState.isDeactivated;
     final List<OrderModel> availableOrders =
         (isOnline && !isDeactivated) ? _orderState.pesananTersedia : const <OrderModel>[];
-    final List<OrderModel> activeOrders = _orderState.pesananAktif;
+    final List<OrderModel> activeOrders = _orderState.pesananAktif
+        .where((o) => o.belongsInActiveTab)
+        .toList();
 
     return ListView(
       controller: _ordersScrollController,
@@ -1183,37 +1222,72 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                         ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE3F0FF),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6.5,
-                            height: 6.5,
-                            decoration: const BoxDecoration(
-                              color: AppColors.primary,
-                              shape: BoxShape.circle,
-                            ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
                           ),
+                          decoration: BoxDecoration(
+                            color: order.isCompleted
+                                ? AppColors.badgeGreenBg
+                                : const Color(0xFFE3F0FF),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6.5,
+                                height: 6.5,
+                                decoration: BoxDecoration(
+                                  color: order.isCompleted
+                                      ? AppColors.success
+                                      : AppColors.primary,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                order.statusLabel,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: order.isCompleted
+                                      ? AppColors.badgeGreenText
+                                      : const Color(0xFF005BB5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (order.isUnpaidCompleted) ...[
                           const SizedBox(width: 6),
-                          Text(
-                            order.statusLabel,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF005BB5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: const Color(0xFFFDE68A),
+                              ),
+                            ),
+                            child: Text(
+                              order.paymentStatusLabel,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFFB45309),
+                              ),
                             ),
                           ),
                         ],
-                      ),
+                      ],
                     ),
                   ],
                 ),
@@ -1364,6 +1438,51 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
                       ),
                   ],
                 ),
+                if (order.isUnpaidCompleted) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        HapticFeedback.selectionClick();
+                        _orderState.selectedOrder = order;
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                ServiceSettlementScreen(order: order),
+                          ),
+                        );
+                        if (mounted) {
+                          await _fetchDashboard(showLoading: false);
+                        }
+                      },
+                      icon: const Icon(
+                        Icons.receipt_long_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        'Rincian Tagihan & Pembayaran',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: const Color(0xFFF5F9FF),
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(
+                          color: Color(0xFFBFDBFE),
+                          width: 1.2,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 if (order.isWorking) ...[
                   const SizedBox(height: 12),
                   SizedBox(
@@ -1418,9 +1537,11 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
 
   // ===================== TAB 1: RIWAYAT =====================
   Widget _buildHistoryTab() {
-    final List<OrderModel> allHistory = _orderState.riwayatPesanan;
+    final List<OrderModel> allHistory = _orderState.riwayatPesanan
+        .where((o) => o.isFinishedForHistory)
+        .toList();
     final List<OrderModel> completedList =
-        allHistory.where((o) => o.isCompleted).toList();
+        allHistory.where((o) => o.isCompleted && o.isPaid).toList();
     final List<OrderModel> cancelledList =
         allHistory.where((o) => o.isCancelled).toList();
 
@@ -1438,9 +1559,7 @@ class _WorkActivityScreenState extends State<WorkActivityScreen> {
       (sum, o) => sum + o.totalBiaya,
     );
 
-    final int totalSelesai = _orderState.jumlahSelesai > completedList.length
-        ? _orderState.jumlahSelesai
-        : completedList.length;
+    final int totalSelesai = completedList.length;
 
     return ListView(
       controller: _historyScrollController,
