@@ -174,16 +174,258 @@ class ApiService {
     return <dynamic>[];
   }
 
+  /// POST /auth/otp/send
+  static Future<ApiResponse> sendRegistrationOtp({
+    required String email,
+    String purpose = 'register',
+    bool resend = false,
+  }) async {
+    final uri = Uri.parse('$baseUrl/auth/otp/send');
+    final String normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(),
+            body: jsonEncode({
+              'email': normalizedEmail,
+              'role': 'teknisi',
+              'purpose': purpose,
+              'resend': resend,
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final Map<String, dynamic> data =
+          Map<String, dynamic>.from(_asMap(body['data']) ?? body);
+      final String errorCode = (body['code'] ?? '').toString().trim();
+      if (errorCode.isNotEmpty) {
+        data['code'] = errorCode;
+      }
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] != false;
+
+      if (isSuccess) {
+        return ApiResponse(
+          success: true,
+          message: (body['message'] ?? 'Kode OTP berhasil dikirim ke email Anda.')
+              .toString(),
+          data: data,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal mengirim kode OTP (kode ${response.statusCode}).',
+        ),
+        data: data,
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server untuk mengirim OTP: $e',
+      );
+    }
+  }
+
+  /// POST /auth/otp/verify
+  static Future<ApiResponse> verifyRegistrationOtp({
+    required String email,
+    required String otp,
+    String purpose = 'register',
+  }) async {
+    final uri = Uri.parse('$baseUrl/auth/otp/verify');
+    final String normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(),
+            body: jsonEncode({
+              'email': normalizedEmail,
+              'otp': otp.trim(),
+              'role': 'teknisi',
+              'purpose': purpose,
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final Map<String, dynamic> data =
+          Map<String, dynamic>.from(_asMap(body['data']) ?? <String, dynamic>{});
+      final String errorCode = (body['code'] ?? '').toString().trim();
+      if (errorCode.isNotEmpty) {
+        data['code'] = errorCode;
+      }
+      final String topLevelToken = (body['otp_verified_token'] ?? '').toString().trim();
+      if (topLevelToken.isNotEmpty &&
+          (data['otp_verified_token'] ?? '').toString().trim().isEmpty) {
+        data['otp_verified_token'] = topLevelToken;
+      }
+
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] == true;
+
+      if (isSuccess) {
+        return ApiResponse(
+          success: true,
+          message: (body['message'] ?? 'Email berhasil diverifikasi.').toString(),
+          data: data,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Verifikasi kode OTP gagal (kode ${response.statusCode}).',
+        ),
+        data: data,
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server untuk verifikasi OTP: $e',
+      );
+    }
+  }
+
+  /// POST /auth/reset-pin
+  static Future<ApiResponse> resetPinTeknisi({
+    required String email,
+    required String otpVerifiedToken,
+    required String newPin,
+  }) async {
+    final uri = Uri.parse('$baseUrl/auth/reset-pin');
+    final String normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: _headers(),
+            body: jsonEncode({
+              'email': normalizedEmail,
+              'role': 'teknisi',
+              'otp_verified_token': otpVerifiedToken.trim(),
+              'pin': newPin.trim(),
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final Map<String, dynamic> data =
+          _asMap(body['data']) ?? <String, dynamic>{};
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] == true;
+
+      if (isSuccess) {
+        return ApiResponse(
+          success: true,
+          message: (body['message'] ??
+                  'PIN berhasil diatur ulang. Silakan login menggunakan nomor telepon dan PIN baru Anda.')
+              .toString(),
+          data: data,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal mengatur ulang PIN (kode ${response.statusCode}).',
+        ),
+        data: data,
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server untuk reset PIN: $e',
+      );
+    }
+  }
+
+  /// Membangun [http.MultipartRequest] untuk endpoint `POST /auth/register/teknisi`.
+  @visibleForTesting
+  static Future<http.MultipartRequest> buildRegisterTeknisiMultipartRequest({
+    required Uri uri,
+    required Map<String, String> fields,
+    String? fotoKameraDepanPath,
+    String? dokumenVerifikasiPath,
+    String? dokumenPendukungPath,
+  }) async {
+    final request = http.MultipartRequest('POST', uri)
+      ..headers['Accept'] = 'application/json'
+      ..fields.addAll(fields);
+
+    final String? trimmedKameraDepanPath = fotoKameraDepanPath?.trim();
+    final String? trimmedVerifikasiPath = dokumenVerifikasiPath?.trim();
+    final String? trimmedPendukungPath = dokumenPendukungPath?.trim();
+
+    if (!kIsWeb &&
+        trimmedKameraDepanPath != null &&
+        trimmedKameraDepanPath.isNotEmpty &&
+        File(trimmedKameraDepanPath).existsSync()) {
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'foto_kamera_depan',
+          trimmedKameraDepanPath,
+        ),
+      );
+    }
+    if (!kIsWeb &&
+        trimmedVerifikasiPath != null &&
+        trimmedVerifikasiPath.isNotEmpty &&
+        File(trimmedVerifikasiPath).existsSync()) {
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'dokumen_verifikasi',
+          trimmedVerifikasiPath,
+        ),
+      );
+    }
+    if (!kIsWeb &&
+        trimmedPendukungPath != null &&
+        trimmedPendukungPath.isNotEmpty &&
+        File(trimmedPendukungPath).existsSync()) {
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'dokumen_pendukung',
+          trimmedPendukungPath,
+        ),
+      );
+    }
+
+    return request;
+  }
+
   /// POST /auth/register/teknisi
   static Future<ApiResponse> registerTeknisi({
     required String nama,
     required String noTelepon,
+    required String email,
+    required String otpVerifiedToken,
     required String pin,
     required String domisiliKota,
     required String kompetensi,
     int? teknisiId,
     double? latitude,
     double? longitude,
+    String? fotoKameraDepanPath,
     String? dokumenVerifikasiPath,
     String? dokumenPendukungPath,
   }) async {
@@ -197,6 +439,8 @@ class ApiService {
     final Map<String, String> fields = {
       'nama': nama.trim(),
       'no_telepon': normalizePhone(noTelepon),
+      'email': email.trim().toLowerCase(),
+      'otp_verified_token': otpVerifiedToken.trim(),
       'pin': pin.trim(),
       'domisili_kota': domisiliKota.trim(),
       'kompetensi': kompetensi.trim(),
@@ -210,37 +454,15 @@ class ApiService {
 
     try {
       final http.Response response;
-      final String? trimmedVerifikasiPath = dokumenVerifikasiPath?.trim();
-      final String? trimmedPendukungPath = dokumenPendukungPath?.trim();
-      final bool hasVerifikasiFile = !kIsWeb &&
-          trimmedVerifikasiPath != null &&
-          trimmedVerifikasiPath.isNotEmpty &&
-          File(trimmedVerifikasiPath).existsSync();
-      final bool hasPendukungFile = !kIsWeb &&
-          trimmedPendukungPath != null &&
-          trimmedPendukungPath.isNotEmpty &&
-          File(trimmedPendukungPath).existsSync();
+      final request = await buildRegisterTeknisiMultipartRequest(
+        uri: uri,
+        fields: fields,
+        fotoKameraDepanPath: fotoKameraDepanPath,
+        dokumenVerifikasiPath: dokumenVerifikasiPath,
+        dokumenPendukungPath: dokumenPendukungPath,
+      );
 
-      if (hasVerifikasiFile || hasPendukungFile) {
-        final request = http.MultipartRequest('POST', uri)
-          ..headers['Accept'] = 'application/json'
-          ..fields.addAll(fields);
-        if (hasVerifikasiFile) {
-          request.files.add(
-            await http.MultipartFile.fromPath(
-              'dokumen_verifikasi',
-              trimmedVerifikasiPath,
-            ),
-          );
-        }
-        if (hasPendukungFile) {
-          request.files.add(
-            await http.MultipartFile.fromPath(
-              'dokumen_pendukung',
-              trimmedPendukungPath,
-            ),
-          );
-        }
+      if (request.files.isNotEmpty) {
         final streamedResponse = await request.send().timeout(_timeout);
         response = await http.Response.fromStream(streamedResponse);
       } else {

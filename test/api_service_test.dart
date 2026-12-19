@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:acpair_teknisi/models/order_data.dart';
@@ -120,6 +121,43 @@ void main() {
       expect(saved?['id'], 19);
       expect(saved?['token'], 'token_approved_19');
     });
+
+    test('buildRegisterTeknisiMultipartRequest attaches foto_kamera_depan, dokumen_verifikasi, and dokumen_pendukung via POST', () async {
+      final tempDir = await Directory.systemTemp.createTemp('acpair_multipart_test');
+      final selfieFile = File('${tempDir.path}${Platform.pathSeparator}selfie.jpg');
+      final ktpFile = File('${tempDir.path}${Platform.pathSeparator}ktp.jpg');
+      final certFile = File('${tempDir.path}${Platform.pathSeparator}sertifikat.pdf');
+      await selfieFile.writeAsBytes(const <int>[1, 2, 3]);
+      await ktpFile.writeAsBytes(const <int>[4, 5, 6]);
+      await certFile.writeAsBytes(const <int>[7, 8, 9]);
+
+      try {
+        final request = await ApiService.buildRegisterTeknisiMultipartRequest(
+          uri: Uri.parse('http://127.0.0.1:8000/api/auth/register/teknisi'),
+          fields: const {
+            'nama': 'Budi',
+            'no_telepon': '081234567890',
+            'email': 'budi@example.com',
+            'otp_verified_token': 'verified_tok_123',
+          },
+          fotoKameraDepanPath: selfieFile.path,
+          dokumenVerifikasiPath: ktpFile.path,
+          dokumenPendukungPath: certFile.path,
+        );
+
+        expect(request.method, 'POST');
+        expect(request.fields['email'], 'budi@example.com');
+        expect(request.fields['otp_verified_token'], 'verified_tok_123');
+        expect(
+          request.files.map((f) => f.field).toList(),
+          ['foto_kamera_depan', 'dokumen_verifikasi', 'dokumen_pendukung'],
+        );
+      } finally {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    });
   });
 
   group('TechnicianRegistrationData', () {
@@ -135,6 +173,9 @@ void main() {
       expect(data.experience, isEmpty);
       expect(data.tools, isEmpty);
       expect(data.otp, isEmpty);
+      expect(data.selfieFilePath, isNull);
+      expect(data.selfieFileName, isEmpty);
+      expect(data.selfieFileSize, isEmpty);
       expect(data.ktpFilePath, isNull);
       expect(data.ktpFileName, isEmpty);
       expect(data.certificateFilePath, isNull);
@@ -180,6 +221,58 @@ void main() {
         state.data.domisiliKota,
         'Jl. Soekarno Hatta No. 120, RT 03/RW 05, Kota Bandung',
       );
+    });
+
+    test('updateSelfieFile and clearSelfieFile manage front-camera photo state', () {
+      final state = TechnicianState();
+      state.reset();
+
+      state.updateSelfieFile(
+        path: '/tmp/selfie_depan.jpg',
+        name: 'selfie_depan.jpg',
+        size: '240 KB',
+      );
+      expect(state.data.selfieFilePath, '/tmp/selfie_depan.jpg');
+      expect(state.data.selfieFileName, 'selfie_depan.jpg');
+      expect(state.data.selfieFileSize, '240 KB');
+
+      state.clearSelfieFile();
+      expect(state.data.selfieFilePath, isNull);
+      expect(state.data.selfieFileName, isEmpty);
+      expect(state.data.selfieFileSize, isEmpty);
+    });
+
+    test('persists and restores registration email OTP draft and cooldown', () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = TechnicianState();
+      state.reset();
+
+      state.updateEmail('teknisi@example.com');
+      state.updateOtp('654321');
+      state.setOtpSentMetadata(
+        email: 'teknisi@example.com',
+        cooldownSeconds: 45,
+        ttlSeconds: 300,
+      );
+      state.setOtpVerified(
+        email: 'teknisi@example.com',
+        token: 'tok_verified_999',
+      );
+      await state.saveDraftToPrefs();
+
+      state.data = TechnicianRegistrationData();
+      await state.restoreDraftFromPrefs();
+
+      expect(state.data.email, 'teknisi@example.com');
+      expect(state.data.otp, '654321');
+      expect(state.data.isEmailOtpVerified, isTrue);
+      expect(state.data.otpVerifiedToken, 'tok_verified_999');
+      expect(state.remainingCooldownSeconds(), greaterThan(0));
+
+      // Changing email invalidates previous OTP verification
+      state.updateEmail('other@example.com');
+      expect(state.data.isEmailOtpVerified, isFalse);
+      expect(state.data.otpVerifiedToken, isEmpty);
     });
 
     test('prefillForResubmission parses existing technician profile and skills for rejected account', () {

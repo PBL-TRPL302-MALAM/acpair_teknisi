@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../models/order_data.dart';
 import '../models/technician_state.dart';
 import '../services/api_service.dart';
+import 'forgot_pin_screen.dart';
 import 'register_step1_screen.dart';
 import 'technician_home_screen.dart';
 import 'verification_waiting_screen.dart';
@@ -698,14 +699,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                   child: InkWell(
                                     onTap: () {
                                       HapticFeedback.selectionClick();
-                                      ScaffoldMessenger.of(context)
-                                          .hideCurrentSnackBar();
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Silakan hubungi Admin AcPair untuk bantuan reset PIN Anda.',
-                                          ),
-                                          behavior: SnackBarBehavior.floating,
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const ForgotPinScreen(),
                                         ),
                                       );
                                     },

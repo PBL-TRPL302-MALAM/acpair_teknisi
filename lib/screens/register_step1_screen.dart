@@ -15,30 +15,61 @@ class RegisterStep1Screen extends StatefulWidget {
 class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
+  late final TextEditingController _emailController;
   late final TextEditingController _domisiliController;
   late final TextEditingController _pinController;
   final FocusNode _nameFocusNode = FocusNode();
   final FocusNode _phoneFocusNode = FocusNode();
+  final FocusNode _emailFocusNode = FocusNode();
   final FocusNode _domisiliFocusNode = FocusNode();
   final FocusNode _pinFocusNode = FocusNode();
   bool _obscurePin = true;
   bool _isNameFocused = false;
   bool _isPhoneFocused = false;
+  bool _isEmailFocused = false;
   bool _isDomisiliFocused = false;
   bool _isPinFocused = false;
   final TechnicianState _state = TechnicianState();
+
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: _state.data.fullName);
     _phoneController = TextEditingController(text: _state.data.phone);
+    _emailController = TextEditingController(text: _state.data.email);
     _domisiliController = TextEditingController(text: _state.data.domisiliKota);
     _pinController = TextEditingController(text: _state.data.pin);
     _nameFocusNode.addListener(_handleFocusChange);
     _phoneFocusNode.addListener(_handleFocusChange);
+    _emailFocusNode.addListener(_handleFocusChange);
     _domisiliFocusNode.addListener(_handleFocusChange);
     _pinFocusNode.addListener(_handleFocusChange);
+    _restoreDraftIfNeeded();
+  }
+
+  Future<void> _restoreDraftIfNeeded() async {
+    await _state.restoreDraftFromPrefs();
+    if (!mounted) return;
+    setState(() {
+      if (_nameController.text.trim().isEmpty &&
+          _state.data.fullName.trim().isNotEmpty) {
+        _nameController.text = _state.data.fullName;
+      }
+      if (_phoneController.text.trim().isEmpty &&
+          _state.data.phone.trim().isNotEmpty) {
+        _phoneController.text = _state.data.phone;
+      }
+      if (_emailController.text.trim().isEmpty &&
+          _state.data.email.trim().isNotEmpty) {
+        _emailController.text = _state.data.email;
+      }
+      if (_domisiliController.text.trim().isEmpty &&
+          _state.data.domisiliKota.trim().isNotEmpty) {
+        _domisiliController.text = _state.data.domisiliKota;
+      }
+    });
   }
 
   void _handleFocusChange() {
@@ -46,6 +77,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
     setState(() {
       _isNameFocused = _nameFocusNode.hasFocus;
       _isPhoneFocused = _phoneFocusNode.hasFocus;
+      _isEmailFocused = _emailFocusNode.hasFocus;
       _isDomisiliFocused = _domisiliFocusNode.hasFocus;
       _isPinFocused = _pinFocusNode.hasFocus;
     });
@@ -55,20 +87,23 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
   void dispose() {
     _nameFocusNode.removeListener(_handleFocusChange);
     _phoneFocusNode.removeListener(_handleFocusChange);
+    _emailFocusNode.removeListener(_handleFocusChange);
     _domisiliFocusNode.removeListener(_handleFocusChange);
     _pinFocusNode.removeListener(_handleFocusChange);
     _nameFocusNode.dispose();
     _phoneFocusNode.dispose();
+    _emailFocusNode.dispose();
     _domisiliFocusNode.dispose();
     _pinFocusNode.dispose();
     _nameController.dispose();
     _phoneController.dispose();
+    _emailController.dispose();
     _domisiliController.dispose();
     _pinController.dispose();
     super.dispose();
   }
 
-  void _onNext() {
+  Future<void> _onNext() async {
     if (_nameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -83,6 +118,17 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Silakan masukkan nomor WhatsApp aktif Anda'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    final String email = _emailController.text.trim().toLowerCase();
+    if (email.isEmpty || !_emailRegex.hasMatch(email)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silakan masukkan alamat email aktif yang valid'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -122,9 +168,12 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
 
     _state.updateName(_nameController.text.trim());
     _state.updatePhone(_phoneController.text.trim());
+    _state.updateEmail(email);
     _state.updateDomisiliKota(_domisiliController.text.trim());
     _state.updatePin(pin);
+    await _state.saveDraftToPrefs();
 
+    if (!mounted) return;
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const RegisterStep2Screen()),
@@ -135,11 +184,14 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
   Widget build(BuildContext context) {
     final bool isNameFilled = _nameController.text.trim().length >= 3;
     final bool isPhoneFilled = _phoneController.text.trim().length >= 8;
+    final bool isEmailFilled =
+        _emailRegex.hasMatch(_emailController.text.trim().toLowerCase());
     final bool isDomisiliFilled = _domisiliController.text.trim().length >= 4;
     final int pinLength = _pinController.text.trim().length;
     final bool isPinComplete = pinLength == 6;
     final bool isStep1Ready = isNameFilled &&
         isPhoneFilled &&
+        isEmailFilled &&
         isDomisiliFilled &&
         isPinComplete &&
         _state.data.skills.isNotEmpty;
@@ -188,7 +240,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      'Langkah 1 dari 2: Data Diri & Keahlian',
+                      'Langkah 1 dari 3: Data Diri & Keahlian',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.plusJakartaSans(
@@ -259,6 +311,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                     _buildIdentitySection(
                       isNameFilled: isNameFilled,
                       isPhoneFilled: isPhoneFilled,
+                      isEmailFilled: isEmailFilled,
                       isDomisiliFilled: isDomisiliFilled,
                       pinLength: pinLength,
                       isPinComplete: isPinComplete,
@@ -334,7 +387,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                         children: [
                           Flexible(
                             child: Text(
-                              'Lanjut: Verifikasi Dokumen & OTP',
+                              'Lanjut: Verifikasi OTP Email',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.plusJakartaSans(
@@ -485,6 +538,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
   Widget _buildIdentitySection({
     required bool isNameFilled,
     required bool isPhoneFilled,
+    required bool isEmailFilled,
     required bool isDomisiliFilled,
     required int pinLength,
     required bool isPinComplete,
@@ -830,7 +884,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                     keyboardType: TextInputType.phone,
                     textInputAction: TextInputAction.next,
                     onSubmitted: (_) {
-                      FocusScope.of(context).requestFocus(_domisiliFocusNode);
+                      FocusScope.of(context).requestFocus(_emailFocusNode);
                     },
                     onChanged: (_) => setState(() {}),
                     style: GoogleFonts.plusJakartaSans(
@@ -890,7 +944,157 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Kode OTP 6-digit akan dikirimkan langsung ke nomor WhatsApp ini saat melanjutkan pendaftaran.',
+                  'Nomor WhatsApp ini digunakan untuk komunikasi order & login aplikasi.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF64748B),
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 18),
+
+          // Email Aktif (OTP Verification)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Email Aktif',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF1E293B),
+                  ),
+                ),
+              ),
+              if (isEmailFilled)
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 17,
+                  color: Color(0xFF10B981),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            decoration: BoxDecoration(
+              color: _isEmailFocused ? Colors.white : const Color(0xFFEEF3F9),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: _isEmailFocused
+                    ? AppColors.primary
+                    : isEmailFilled
+                        ? const Color(0xFF10B981).withValues(alpha: 0.45)
+                        : const Color(0xFFE2E8F0).withValues(alpha: 0.8),
+                width: _isEmailFocused ? 1.8 : 1.2,
+              ),
+              boxShadow: _isEmailFocused
+                  ? [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.12),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Row(
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _emailFocusNode.requestFocus(),
+                  child: Padding(
+                    padding: const EdgeInsets.only(
+                      left: 16,
+                      right: 12,
+                      top: 14,
+                      bottom: 14,
+                    ),
+                    child: Icon(
+                      Icons.email_outlined,
+                      size: 21,
+                      color: isEmailFilled && !_isEmailFocused
+                          ? const Color(0xFF10B981)
+                          : _isEmailFocused
+                              ? AppColors.primary
+                              : const Color(0xFF1E293B),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _emailController,
+                    focusNode: _emailFocusNode,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    onSubmitted: (_) {
+                      FocusScope.of(context).requestFocus(_domisiliFocusNode);
+                    },
+                    onChanged: (_) => setState(() {}),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF0F172A),
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'contoh@email.com',
+                      hintStyle: GoogleFonts.plusJakartaSans(
+                        color: const Color(0xFF94A3B8),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 15,
+                      ),
+                      border: InputBorder.none,
+                      suffixIcon: _emailController.text.isNotEmpty
+                          ? IconButton(
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              icon: const Icon(
+                                Icons.cancel_rounded,
+                                size: 18,
+                                color: AppColors.textLight,
+                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                setState(() {
+                                  _emailController.clear();
+                                });
+                              },
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.mark_email_read_outlined,
+                  size: 13.5,
+                  color: Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Kode OTP 6-digit akan dikirimkan ke email ini pada langkah berikutnya.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,
