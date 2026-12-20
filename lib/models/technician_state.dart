@@ -219,8 +219,17 @@ class TechnicianState extends ChangeNotifier {
     return diff > 0 ? diff : 0;
   }
 
-  Future<void> saveDraftToPrefs() async {
-    try {
+  Future<void> _prefsQueue = Future<void>.value();
+
+  Future<T> _enqueuePrefs<T>(Future<T> Function() action) {
+    final completer = _prefsQueue.then((_) => action(), onError: (_) => action());
+    _prefsQueue = completer.then((_) {}, onError: (_) {});
+    return completer;
+  }
+
+  Future<void> saveDraftToPrefs() {
+    return _enqueuePrefs(() async {
+      try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefKeyEmail, data.email.trim());
       await prefs.setString(_prefKeyFullName, data.fullName.trim());
@@ -259,10 +268,12 @@ class TechnicianState extends ChangeNotifier {
         await prefs.remove(_prefKeyOtpVerifiedUntil);
       }
     } catch (_) {}
+    });
   }
 
-  Future<void> restoreDraftFromPrefs() async {
-    try {
+  Future<void> restoreDraftFromPrefs() {
+    return _enqueuePrefs(() async {
+      try {
       final prefs = await SharedPreferences.getInstance();
       final String savedEmail = (prefs.getString(_prefKeyEmail) ?? '').trim();
       if (data.email.trim().isEmpty && savedEmail.isNotEmpty) {
@@ -310,10 +321,12 @@ class TechnicianState extends ChangeNotifier {
       }
       notifyListeners();
     } catch (_) {}
+    });
   }
 
-  Future<void> clearDraftFromPrefs() async {
-    try {
+  Future<void> clearDraftFromPrefs() {
+    return _enqueuePrefs(() async {
+      try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_prefKeyEmail);
       await prefs.remove(_prefKeyFullName);
@@ -326,6 +339,7 @@ class TechnicianState extends ChangeNotifier {
       await prefs.remove(_prefKeyOtpVerifiedEmail);
       await prefs.remove(_prefKeyOtpVerifiedUntil);
     } catch (_) {}
+    });
   }
 
   void updateSelfieFile({

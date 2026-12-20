@@ -235,6 +235,47 @@ class ApiService {
     }
   }
 
+  /// Mengekstrak `otp_verified_token` dari response `/auth/otp/verify`
+  /// dengan prioritas `data['otp_verified_token']` dan root `body['otp_verified_token']`
+  /// sebelum fallback ke key token lama (`token` / `verification_token`).
+  @visibleForTesting
+  static String extractOtpVerifiedToken(
+    Map<String, dynamic> body, [
+    Map<String, dynamic>? data,
+  ]) {
+    final Map<String, dynamic> resolvedData =
+        data ?? _asMap(body['data']) ?? <String, dynamic>{};
+    final List<dynamic> candidates = [
+      resolvedData['otp_verified_token'],
+      body['otp_verified_token'],
+      resolvedData['token'],
+      body['token'],
+      resolvedData['verification_token'],
+      body['verification_token'],
+    ];
+    for (final candidate in candidates) {
+      final String value = (candidate ?? '').toString().trim();
+      if (value.isNotEmpty) return value;
+    }
+    return '';
+  }
+
+  static String _formatErrorWithStatusCode(
+    Map<String, dynamic> body,
+    int statusCode,
+    String fallback,
+  ) {
+    final String message = _extractErrorMessage(body, fallback).trim();
+    if (statusCode <= 0) return message;
+    final String lower = message.toLowerCase();
+    if (lower.contains('kode $statusCode') ||
+        lower.contains('status $statusCode') ||
+        lower.contains('($statusCode)')) {
+      return message;
+    }
+    return '$message (kode $statusCode)';
+  }
+
   /// POST /auth/otp/verify
   static Future<ApiResponse> verifyRegistrationOtp({
     required String email,
@@ -265,10 +306,9 @@ class ApiService {
       if (errorCode.isNotEmpty) {
         data['code'] = errorCode;
       }
-      final String topLevelToken = (body['otp_verified_token'] ?? '').toString().trim();
-      if (topLevelToken.isNotEmpty &&
-          (data['otp_verified_token'] ?? '').toString().trim().isEmpty) {
-        data['otp_verified_token'] = topLevelToken;
+      final String resolvedToken = extractOtpVerifiedToken(body, data);
+      if (resolvedToken.isNotEmpty) {
+        data['otp_verified_token'] = resolvedToken;
       }
 
       final bool isSuccess = response.statusCode >= 200 &&
@@ -286,8 +326,9 @@ class ApiService {
 
       return ApiResponse(
         success: false,
-        message: _extractErrorMessage(
+        message: _formatErrorWithStatusCode(
           body,
+          response.statusCode,
           'Verifikasi kode OTP gagal (kode ${response.statusCode}).',
         ),
         data: data,
@@ -344,8 +385,9 @@ class ApiService {
 
       return ApiResponse(
         success: false,
-        message: _extractErrorMessage(
+        message: _formatErrorWithStatusCode(
           body,
+          response.statusCode,
           'Gagal mengatur ulang PIN (kode ${response.statusCode}).',
         ),
         data: data,
@@ -494,8 +536,9 @@ class ApiService {
 
       return ApiResponse(
         success: false,
-        message: _extractErrorMessage(
+        message: _formatErrorWithStatusCode(
           body,
+          response.statusCode,
           'Pendaftaran gagal (kode ${response.statusCode}).',
         ),
         data: body,

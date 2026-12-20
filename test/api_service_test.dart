@@ -158,6 +158,36 @@ void main() {
         }
       }
     });
+
+    test('extractOtpVerifiedToken prioritizes otp_verified_token in data/root before legacy keys', () {
+      expect(
+        ApiService.extractOtpVerifiedToken({
+          'token': 'legacy_root',
+          'otp_verified_token': 'root_verified',
+          'data': {
+            'token': 'legacy_data',
+            'otp_verified_token': 'data_verified',
+          },
+        }),
+        'data_verified',
+      );
+
+      expect(
+        ApiService.extractOtpVerifiedToken({
+          'token': 'legacy_root',
+          'otp_verified_token': 'root_verified',
+          'data': {'token': 'legacy_data'},
+        }),
+        'root_verified',
+      );
+
+      expect(
+        ApiService.extractOtpVerifiedToken({
+          'data': {'token': 'legacy_data'},
+        }),
+        'legacy_data',
+      );
+    });
   });
 
   group('TechnicianRegistrationData', () {
