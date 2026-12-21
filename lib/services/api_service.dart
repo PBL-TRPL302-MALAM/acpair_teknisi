@@ -3193,6 +3193,76 @@ class ApiService {
     );
   }
 
+  /// GET /settings/qris untuk mengambil URL gambar QRIS dinamis dan timestamp updated_at
+  static Future<ApiResponse> getQrisSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String authToken = prefs.getString('token') ?? '';
+    final Uri uri = Uri.parse('$baseUrl/settings/qris');
+
+    try {
+      final response = await http
+          .get(
+            uri,
+            headers: _headers(token: authToken.isNotEmpty ? authToken : null),
+          )
+          .timeout(_timeout);
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = body['success'] == true ||
+          (response.statusCode >= 200 &&
+              response.statusCode < 300 &&
+              body['success'] != false);
+
+      if (isSuccess) {
+        final Map<String, dynamic> dataMap = _asMap(body['data']) ?? body;
+        return ApiResponse(
+          success: true,
+          message:
+              (body['message'] ?? 'Pengaturan QRIS berhasil dimuat.').toString(),
+          data: dataMap,
+          statusCode: response.statusCode,
+        );
+      }
+
+      if (await _handleUnauthorizedIfNeeded(response.statusCode, body)) {
+        return ApiResponse(
+          success: false,
+          message: _extractErrorMessage(
+            body,
+            'Sesi Anda telah berakhir. Silakan login ulang.',
+          ),
+          data: body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal memuat pengaturan QRIS.',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi timeout saat memuat QRIS.',
+      );
+    } on SocketException {
+      return const ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server.',
+      );
+    } catch (_) {
+      return const ApiResponse(
+        success: false,
+        message: 'Terjadi kesalahan saat memuat QRIS.',
+      );
+    }
+  }
+
   /// Hapus data sesi saat logout
   static Future<void> clearSession() async {
     LocationService.stopTracking();

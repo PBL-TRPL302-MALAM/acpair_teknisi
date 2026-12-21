@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import '../config/api_config.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
@@ -27,6 +28,9 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
   bool _isPaid = false;
   XFile? _proofImage;
   String _selectedMethod = 'qris';
+  String? _qrisImageUrl;
+  bool _isLoadingQris = true;
+  bool _qrisLoadFailed = false;
 
   @override
   void initState() {
@@ -35,6 +39,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     _temuanList = List<TemuanModel>.from(_order.temuanList);
     _isPaid = _order.isPaid;
     _selectedMethod = _order.isCashPayment ? 'tunai' : 'qris';
+    _fetchQrisSettings(showLoading: true);
     _refreshSettlementData(showLoading: true);
   }
 
@@ -55,8 +60,66 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     return sum > 0 ? sum : _order.totalBiaya;
   }
 
+  String? _buildVersionedQrisUrl(String? rawUrl, String? updatedAt) {
+    final String trimmedUrl = (rawUrl ?? '').trim();
+    if (trimmedUrl.isEmpty) return null;
+
+    final String resolvedUrl = ApiConfig.resolveUrl(trimmedUrl);
+    if (resolvedUrl.isEmpty) return null;
+
+    final String version = (updatedAt ?? '').trim();
+    if (version.isEmpty) return resolvedUrl;
+
+    final Uri? parsed = Uri.tryParse(resolvedUrl);
+    if (parsed == null) return resolvedUrl;
+
+    return parsed.replace(
+      queryParameters: <String, String>{
+        ...parsed.queryParameters,
+        'v': version,
+      },
+    ).toString();
+  }
+
+  Future<void> _fetchQrisSettings({bool showLoading = true}) async {
+    if (showLoading && mounted) {
+      setState(() {
+        _isLoadingQris = true;
+        _qrisLoadFailed = false;
+      });
+    }
+
+    final result = await ApiService.getQrisSettings();
+    if (!mounted) return;
+
+    if (result.success && result.data != null) {
+      final dynamic rawQrisUrl = result.data!['qris_url'];
+      final dynamic rawUpdatedAt = result.data!['updated_at'];
+      final String? versionedUrl = _buildVersionedQrisUrl(
+        rawQrisUrl?.toString(),
+        rawUpdatedAt?.toString(),
+      );
+
+      setState(() {
+        _qrisImageUrl = versionedUrl;
+        _isLoadingQris = false;
+        _qrisLoadFailed = versionedUrl == null;
+      });
+    } else {
+      setState(() {
+        _qrisImageUrl = null;
+        _isLoadingQris = false;
+        _qrisLoadFailed = true;
+      });
+    }
+  }
+
   Future<void> _refreshSettlementData({bool showLoading = false}) async {
-    if (_order.orderId <= 0) return;
+    final Future<void> qrisFuture = _fetchQrisSettings(showLoading: showLoading);
+    if (_order.orderId <= 0) {
+      await qrisFuture;
+      return;
+    }
 
     if (showLoading && mounted) {
       setState(() {
@@ -752,31 +815,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: Image.asset(
-                'assets/images/qris_acpair.jpeg',
-                height: 260,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.qr_code_2_rounded,
-                        size: 56,
-                        color: AppColors.textMuted,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Gambar QRIS tidak ditemukan',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              child: _buildQrisImageContent(),
             ),
           ),
           const SizedBox(height: 10),
@@ -792,6 +831,94 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQrisImageContent() {
+    if (_isLoadingQris) {
+      return _buildQrisLoadingPlaceholder();
+    }
+
+    if (_qrisLoadFailed || _qrisImageUrl == null) {
+      return _buildQrisFallback();
+    }
+
+    return Image.network(
+      _qrisImageUrl!,
+      height: 260,
+      fit: BoxFit.contain,
+      loadingBuilder: (context, child, loadingProgress) {
+        if (loadingProgress == null) return child;
+        return _buildQrisLoadingPlaceholder();
+      },
+      errorBuilder: (_, _, _) => _buildQrisFallback(),
+    );
+  }
+
+  Widget _buildQrisLoadingPlaceholder() {
+    return SizedBox(
+      height: 260,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.6,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Memuat QRIS...',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQrisFallback() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.qr_code_2_rounded,
+            size: 56,
+            color: AppColors.textMuted,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'QRIS belum tersedia, silakan hubungi admin',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextButton.icon(
+            onPressed: () => _fetchQrisSettings(showLoading: true),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: Text(
+              'Muat Ulang',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
