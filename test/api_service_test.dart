@@ -15,8 +15,8 @@ void main() {
       expect(ApiService.normalizePhone('6281290441823'), '081290441823');
     });
 
-    test('baseUrl points to Laravel API on Android emulator', () {
-      expect(ApiService.baseUrl, 'http://10.0.2.2:8000/api');
+    test('baseUrl points to Railway production Laravel API', () {
+      expect(ApiService.baseUrl, 'https://acpair.up.railway.app/api');
     });
 
     test('hasActiveSession and clearSession manage SharedPreferences session', () async {
@@ -133,7 +133,7 @@ void main() {
 
       try {
         final request = await ApiService.buildRegisterTeknisiMultipartRequest(
-          uri: Uri.parse('http://127.0.0.1:8000/api/auth/register/teknisi'),
+          uri: Uri.parse('${ApiService.baseUrl}/auth/register/teknisi'),
           fields: const {
             'nama': 'Budi',
             'no_telepon': '081234567890',

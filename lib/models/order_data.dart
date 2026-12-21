@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import '../config/api_config.dart';
 
 class TechnicianAccount {
   int id;
@@ -172,7 +173,7 @@ class TemuanModel {
         .trim()
         .toLowerCase();
 
-    final String fotoUrl = (OrderModel._firstNonEmpty([
+    final String rawFotoUrl = (OrderModel._firstNonEmpty([
               json['foto_bukti'],
               json['foto_url'],
               json['foto'],
@@ -180,6 +181,7 @@ class TemuanModel {
             '')
         .toString()
         .trim();
+    final String fotoUrl = ApiConfig.resolveUrl(rawFotoUrl);
 
     final String createdAt = OrderModel.formatDateTimeDisplay(
       json['created_at'] ?? json['tanggal'],

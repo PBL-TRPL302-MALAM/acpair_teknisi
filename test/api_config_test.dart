@@ -3,38 +3,52 @@ import 'package:acpair_teknisi/config/api_config.dart';
 
 void main() {
   group('ApiConfig (Teknisi)', () {
-    test('normalizes BASE_URL override with trailing slash or /api', () {
+    test('normalizes BASE_URL override with trailing slash, /api, and http scheme', () {
       expect(
-        ApiConfig.getBaseUrl(overrideBaseUrl: 'https://api.acpair.id/'),
-        'https://api.acpair.id',
+        ApiConfig.getBaseUrl(
+          overrideBaseUrl: 'https://acpair.up.railway.app/',
+        ),
+        'https://acpair.up.railway.app',
       );
       expect(
-        ApiConfig.getBaseUrl(overrideBaseUrl: 'https://api.acpair.id/api/'),
-        'https://api.acpair.id',
+        ApiConfig.getBaseUrl(
+          overrideBaseUrl: 'http://acpair.up.railway.app/api/',
+        ),
+        'https://acpair.up.railway.app',
       );
     });
 
-    test('apiBaseUrl uses local default ending with /api', () {
+    test('apiBaseUrl defaults to Railway production URL ending with /api', () {
+      expect(
+        ApiConfig.getBaseUrl(),
+        'https://acpair.up.railway.app',
+      );
       expect(
         ApiConfig.apiBaseUrl,
-        anyOf('http://10.0.2.2:8000/api', 'http://127.0.0.1:8000/api'),
+        'https://acpair.up.railway.app/api',
       );
     });
 
-    test('resolveUrl rewrites local hosts and relative paths to active origin', () {
+    test('resolveUrl normalizes relative paths, local hosts, and http URLs to HTTPS', () {
       expect(
-        ApiConfig.resolveUrl(
-          'http://localhost:8000/storage/foto.jpg',
-          overrideBaseUrl: 'https://api.acpair.id',
-        ),
-        'https://api.acpair.id/storage/foto.jpg',
+        ApiConfig.resolveUrl('http://localhost:8000/storage/foto.jpg'),
+        'https://acpair.up.railway.app/storage/foto.jpg',
       );
       expect(
-        ApiConfig.resolveUrl(
-          '/storage/foto.jpg',
-          overrideBaseUrl: 'https://api.acpair.id/api',
-        ),
-        'https://api.acpair.id/storage/foto.jpg',
+        ApiConfig.resolveUrl('http://10.0.2.2:8000/storage/foto.jpg'),
+        'https://acpair.up.railway.app/storage/foto.jpg',
+      );
+      expect(
+        ApiConfig.resolveUrl('/storage/foto.jpg'),
+        'https://acpair.up.railway.app/storage/foto.jpg',
+      );
+      expect(
+        ApiConfig.resolveUrl('storage/foto.jpg'),
+        'https://acpair.up.railway.app/storage/foto.jpg',
+      );
+      expect(
+        ApiConfig.resolveUrl('http://acpair.up.railway.app/storage/foto.jpg'),
+        'https://acpair.up.railway.app/storage/foto.jpg',
       );
     });
   });

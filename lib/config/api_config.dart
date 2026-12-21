@@ -1,28 +1,24 @@
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
-
 /// Konfigurasi terpusat URL API & Backend `acpair_teknisi`.
 ///
-/// Mendukung override per lingkungan melalui:
-/// - `--dart-define=BASE_URL=https://api.domainanda.com`
-/// - `--dart-define=API_BASE_URL=...` (kompatibilitas mundur)
-/// - `--dart-define=API_PORT=8000`
+/// Default mengarah ke server production Railway:
+/// `https://acpair.up.railway.app` (endpoint API: `https://acpair.up.railway.app/api`).
 ///
-/// Jika `BASE_URL` tidak diset, host dipilih otomatis untuk pengembangan lokal:
-/// - Chrome / Web: `http://127.0.0.1:8000`
-/// - Android Emulator: `http://10.0.2.2:8000`
-/// - iOS Simulator / Desktop: `http://127.0.0.1:8000`
+/// Mendukung override per lingkungan melalui:
+/// - `--dart-define=BASE_URL=https://acpair.up.railway.app`
+/// - `--dart-define=API_BASE_URL=...` (kompatibilitas mundur)
 class ApiConfig {
   ApiConfig._();
 
+  /// Base URL production Railway (tanpa akhiran `/api`).
+  static const String defaultBaseUrl = 'https://acpair.up.railway.app';
+
   static const String _envBaseUrl = String.fromEnvironment('BASE_URL');
   static const String _legacyEnvBaseUrl = String.fromEnvironment('API_BASE_URL');
-  static const int defaultPort = int.fromEnvironment(
-    'API_PORT',
-    defaultValue: 8000,
-  );
 
-  /// Menormalkan nilai base URL (menghapus trailing `/` dan `/api`).
+  /// Menormalkan nilai base URL:
+  /// - Menghapus whitespace dan trailing `/`
+  /// - Menghapus akhiran `/api`
+  /// - Menormalisasi skema `http://` menjadi `https://`
   static String normalizeBaseUrl(String rawUrl) {
     var normalized = rawUrl.trim();
     while (normalized.endsWith('/')) {
@@ -31,62 +27,88 @@ class ApiConfig {
     if (normalized.endsWith('/api')) {
       normalized = normalized.substring(0, normalized.length - 4);
     }
+    while (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    if (normalized.startsWith('http://')) {
+      normalized = 'https://${normalized.substring(7)}';
+    }
     return normalized;
   }
 
-  /// Mengembalikan base URL (tanpa `/api`) sesuai lingkungan atau platform target.
-  static String getBaseUrl({
-    int port = defaultPort,
-    String? overrideBaseUrl,
-  }) {
+  /// Mengembalikan base URL (tanpa `/api`) untuk backend aktif.
+  static String getBaseUrl({String? overrideBaseUrl}) {
     final String rawOverride = (overrideBaseUrl ??
             (_envBaseUrl.trim().isNotEmpty ? _envBaseUrl : _legacyEnvBaseUrl))
         .trim();
     if (rawOverride.isNotEmpty) {
       return normalizeBaseUrl(rawOverride);
     }
-
-    if (kIsWeb) {
-      return 'http://127.0.0.1:$port';
-    }
-
-    if (Platform.isAndroid) {
-      // 10.0.2.2 adalah IP loopback alias khusus dari Android Emulator ke host machine
-      return 'http://10.0.2.2:$port';
-    }
-
-    return 'http://127.0.0.1:$port';
+    return normalizeBaseUrl(defaultBaseUrl);
   }
 
   /// Mengembalikan base URL lengkap untuk endpoint REST API (`/api`).
   static String get apiBaseUrl => '${getBaseUrl()}/api';
 
-  /// Meresolusi URL relatif atau host lokal (`localhost`/`127.0.0.1`/`10.0.2.2`)
-  /// agar mengikuti origin [getBaseUrl] yang sedang aktif (termasuk HTTPS saat deployment).
+  static bool _isLocalOrLanHost(String host) {
+    final lower = host.toLowerCase();
+    if (lower == 'localhost' || lower == '127.0.0.1' || lower == '10.0.2.2') {
+      return true;
+    }
+    if (lower.startsWith('192.168.') || lower.startsWith('10.')) {
+      return true;
+    }
+    return RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(lower);
+  }
+
+  /// Meresolusi URL gambar/aset/dokumen agar selalu memakai HTTPS yang valid:
+  /// - Path relatif (`/storage/...` atau `storage/...`) digabung dengan [getBaseUrl].
+  /// - Host lokal/LAN (`localhost`, `127.0.0.1`, `10.0.2.2`, IP privat)
+  ///   ditulis ulang mengikuti origin & base path [getBaseUrl].
+  /// - URL `http://` dinormalisasi ke `https://` untuk mencegah mixed content.
   static String resolveUrl(String url, {String? overrideBaseUrl}) {
     final trimmed = url.trim();
-    if (trimmed.isEmpty) return trimmed;
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('data:')) return trimmed;
 
     final origin = getBaseUrl(overrideBaseUrl: overrideBaseUrl);
-    if (trimmed.startsWith('/')) {
-      return '$origin$trimmed';
+    final originUri = Uri.tryParse(origin);
+    final originPath = (originUri?.path ?? '').replaceAll(RegExp(r'/+$'), '');
+
+    String joinWithOrigin(String path, {String? query}) {
+      var cleanPath = path.startsWith('/') ? path : '/$path';
+      if (originPath.isNotEmpty &&
+          (cleanPath == originPath || cleanPath.startsWith('$originPath/'))) {
+        cleanPath = cleanPath.substring(originPath.length);
+        if (!cleanPath.startsWith('/')) {
+          cleanPath = '/$cleanPath';
+        }
+      }
+      final base = '$origin$cleanPath';
+      if (query != null && query.isNotEmpty) {
+        return '$base?$query';
+      }
+      return base;
+    }
+
+    if (!trimmed.contains('://')) {
+      return joinWithOrigin(trimmed);
     }
 
     final parsed = Uri.tryParse(trimmed);
-    final originUri = Uri.tryParse(origin);
-    if (parsed != null &&
-        originUri != null &&
-        (parsed.host == 'localhost' ||
-            parsed.host == '127.0.0.1' ||
-            parsed.host == '10.0.2.2')) {
-      return Uri(
-        scheme: originUri.scheme,
-        host: originUri.host,
-        port: originUri.hasPort ? originUri.port : null,
-        path: parsed.path,
+    if (parsed == null) return trimmed;
+
+    if (originUri != null && _isLocalOrLanHost(parsed.host)) {
+      return joinWithOrigin(
+        parsed.path,
         query: parsed.hasQuery ? parsed.query : null,
-      ).toString();
+      );
     }
+
+    if (parsed.scheme == 'http') {
+      return parsed.replace(scheme: 'https').toString();
+    }
+
     return trimmed;
   }
 }
