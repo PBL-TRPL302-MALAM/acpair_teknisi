@@ -30,6 +30,7 @@ class ApiService {
   /// Callback global ketika token autentikasi tidak valid atau telah kedaluwarsa.
   static Future<void> Function(String message)? onSessionExpired;
   static bool _isHandlingSessionExpired = false;
+  static bool _isLoggingOut = false;
 
   static bool _isTokenInvalidOrExpired(
     int statusCode,
@@ -68,6 +69,10 @@ class ApiService {
     final String userMessage = isGenericUnauth
         ? 'Sesi Anda telah berakhir atau token tidak valid. Silakan login ulang.'
         : rawMsg;
+
+    if (_isLoggingOut) {
+      return true;
+    }
 
     if (!_isHandlingSessionExpired) {
       _isHandlingSessionExpired = true;
@@ -1013,9 +1018,17 @@ class ApiService {
           final res = await http
               .get(uri, headers: _headers(token: token))
               .timeout(const Duration(seconds: 8));
-          if (res.statusCode < 200 || res.statusCode >= 500) continue;
-
           final body = _tryDecodeJson(res.body);
+          if (await _handleUnauthorizedIfNeeded(res.statusCode, body)) {
+            return {
+              'status_verifikasi': 'menunggu',
+              'message': _extractErrorMessage(
+                body,
+                'Sesi Anda telah berakhir. Silakan login ulang.',
+              ),
+            };
+          }
+          if (res.statusCode < 200 || res.statusCode >= 500) continue;
           final Map<String, dynamic> root = _asMap(body['data']) ?? body;
           final Map<String, dynamic> tekMap =
               _asMap(root['teknisi']) ?? _asMap(root['user']) ?? root;
@@ -3046,6 +3059,10 @@ class ApiService {
           if (res.statusCode >= 200 && res.statusCode < 300) {
             break;
           }
+          await _handleUnauthorizedIfNeeded(
+            res.statusCode,
+            _tryDecodeJson(res.body),
+          );
         } catch (_) {}
       }
     }
@@ -3077,7 +3094,7 @@ class ApiService {
 
     // Best-effort sync ke backend bila endpoint tersedia
     try {
-      await http
+      final res = await http
           .post(
             Uri.parse('$baseUrl/notifications/read-all'),
             headers: _headers(token: authToken),
@@ -3087,6 +3104,10 @@ class ApiService {
             }),
           )
           .timeout(const Duration(seconds: 4));
+      await _handleUnauthorizedIfNeeded(
+        res.statusCode,
+        _tryDecodeJson(res.body),
+      );
     } catch (_) {}
   }
 
@@ -3260,6 +3281,48 @@ class ApiService {
         success: false,
         message: 'Terjadi kesalahan saat memuat QRIS.',
       );
+    }
+  }
+
+  /// POST /auth/logout untuk mencabut token di server, lalu selalu membersihkan sesi lokal
+  static Future<void> logout({int? teknisiId}) async {
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final String authToken = (prefs.getString('token') ?? '').trim();
+
+      if (teknisiId != null && teknisiId > 0 && authToken.isNotEmpty) {
+        try {
+          await http
+              .patch(
+                Uri.parse('$baseUrl/teknisi/$teknisiId/status'),
+                headers: _headers(token: authToken),
+                body: jsonEncode({'status_ketersediaan': 'offline'}),
+              )
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {
+          // Abaikan error status offline saat logout
+        }
+      }
+
+      if (authToken.isNotEmpty) {
+        await http
+            .post(
+              Uri.parse('$baseUrl/auth/logout'),
+              headers: _headers(token: authToken),
+            )
+            .timeout(_timeout);
+      }
+    } catch (_) {
+      // Tetap lanjutkan pembersihan sesi lokal meskipun request gagal/timeout
+    } finally {
+      try {
+        await clearSession();
+      } finally {
+        OrderState().clearTechnicianSession();
+        _isLoggingOut = false;
+      }
     }
   }
 

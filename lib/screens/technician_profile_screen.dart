@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import '../main.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
@@ -235,26 +236,27 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
                                 ? session!['id'] as int
                                 : int.tryParse('${session?['id'] ?? 0}') ?? 0);
 
-                        if (resolvedId > 0) {
-                          try {
-                            await ApiService.updateStatusKetersediaan(
-                              id: resolvedId,
-                              statusKetersediaan: 'offline',
+                        try {
+                          await ApiService.logout(
+                            teknisiId: resolvedId > 0 ? resolvedId : null,
+                          );
+                        } finally {
+                          if (context.mounted) {
+                            Navigator.of(context).pushAndRemoveUntil(
+                              MaterialPageRoute(
+                                builder: (_) => const LoginScreen(),
+                              ),
+                              (route) => false,
                             );
-                          } catch (_) {
-                            // Tetap lanjutkan proses logout meskipun jaringan gagal
+                          } else {
+                            appNavigatorKey.currentState?.pushAndRemoveUntil(
+                              MaterialPageRoute(
+                                builder: (_) => const LoginScreen(),
+                              ),
+                              (route) => false,
+                            );
                           }
                         }
-
-                        await ApiService.clearSession();
-                        OrderState().clearTechnicianSession();
-                        if (!context.mounted) return;
-                        Navigator.of(context).pushAndRemoveUntil(
-                          MaterialPageRoute(
-                            builder: (_) => const LoginScreen(),
-                          ),
-                          (route) => false,
-                        );
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.error,
