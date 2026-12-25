@@ -351,66 +351,58 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
                                 // Profile Header Card (Data Asli API)
                                 _buildProfileHeaderCard(),
 
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 14),
+
+                                // Stats Row (Rating, Dalam Proses, Selesai)
+                                _buildStatsRow(),
+
+                                const SizedBox(height: 18),
 
                                 // Card 1: Kompetensi Layanan (Data Asli API)
                                 _buildCompetenciesCard(),
 
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 18),
 
                                 // Card 2: Informasi Pribadi & Akun (Data Asli API)
                                 _buildPersonalInformationCard(),
 
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 18),
 
                                 // Card 3: Pengaturan & Bantuan Mitra
                                 _buildAccountMenuCard(),
 
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 24),
 
                                 // Button: Keluar dari Akun
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(16),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: const Color(0xFFDC2626)
-                                            .withValues(alpha: 0.08),
-                                        blurRadius: 16,
-                                        offset: const Offset(0, 6),
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 50,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () =>
+                                        _showLogoutDialog(context),
+                                    icon: const Icon(
+                                      Icons.logout_rounded,
+                                      size: 19,
+                                      color: Color(0xFFDC2626),
+                                    ),
+                                    label: Text(
+                                      'Keluar dari Akun',
+                                      style: GoogleFonts.plusJakartaSans(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: const Color(0xFFDC2626),
                                       ),
-                                    ],
-                                  ),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    height: 50,
-                                    child: OutlinedButton.icon(
-                                      onPressed: () =>
-                                          _showLogoutDialog(context),
-                                      icon: const Icon(
-                                        Icons.logout_rounded,
-                                        size: 19,
-                                        color: Color(0xFFDC2626),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: const BorderSide(
+                                        color: Color(0xFFFCA5A5),
+                                        width: 1.3,
                                       ),
-                                      label: Text(
-                                        'Keluar dari Akun',
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w800,
-                                          color: const Color(0xFFDC2626),
-                                        ),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        side: const BorderSide(
-                                          color: Color(0xFFFCA5A5),
-                                          width: 1.3,
-                                        ),
-                                        backgroundColor:
-                                            const Color(0xFFFEF2F2),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                        ),
+                                      backgroundColor:
+                                          const Color(0xFFFEF2F2),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(16),
                                       ),
                                     ),
                                   ),
@@ -604,115 +596,156 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
     final bool isOnline = tech.isOnline;
 
     return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white, width: 1.2),
-        boxShadow: [
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: const [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
+            color: Color(0x0A0F172A),
+            blurRadius: 16,
+            offset: Offset(0, 4),
           ),
         ],
       ),
-      child: Column(
+      child: Row(
         children: [
-          // Top Semantic Accent Bar (No ClipRRect for WebGL/Skia Safety)
-          Container(
-            height: 5,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: isOnline ? const Color(0xFF10B981) : const Color(0xFF0066B2),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(22),
-                topRight: Radius.circular(22),
+          // 1. Avatar with Initials & Status Badge
+          Stack(
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF0B63B8),
+                  border: Border.all(
+                    color: const Color(0xFF0B63B8),
+                    width: 2.5,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x260B63B8),
+                      blurRadius: 10,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Text(
+                    tech.initials,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(4.5),
+                  decoration: BoxDecoration(
+                    color: isOnline
+                        ? AppColors.success
+                        : const Color(0xFF64748B),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: Icon(
+                    isOnline ? Icons.check_rounded : Icons.pause_rounded,
+                    size: 11,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
+
+          const SizedBox(width: 14),
+
+          // 2. Technician Name, ID/City, Status & Edit Pill
+          Expanded(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Concentric Avatar Ring + Status Overlay Badge
-                Stack(
-                  alignment: Alignment.bottomRight,
-                  clipBehavior: Clip.none,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: const Color(0xFFF0F7FF),
-                        border: Border.all(
-                          color: const Color(0xFFDCEEFF),
-                          width: 1.5,
+                    Flexible(
+                      child: Text(
+                        tech.name,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFF0F172A),
+                          letterSpacing: -0.3,
                         ),
-                      ),
-                      child: Container(
-                        width: 84,
-                        height: 84,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: const Color(0xFF0066B2),
-                          border: Border.all(color: Colors.white, width: 3),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.22),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Text(
-                            tech.initials,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: () => _showEditProfileSheet(context),
+                      borderRadius: BorderRadius.circular(10),
                       child: Container(
-                        width: 28,
-                        height: 28,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
-                          color: isOnline
-                              ? AppColors.success
-                              : const Color(0xFF64748B),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFFDBEAFE),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.edit_rounded,
+                              size: 12,
+                              color: Color(0xFF0077C8),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Edit',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0077C8),
+                              ),
                             ),
                           ],
-                        ),
-                        child: Icon(
-                          isOnline ? Icons.check_rounded : Icons.pause_rounded,
-                          size: 15,
-                          color: Colors.white,
                         ),
                       ),
                     ),
                   ],
                 ),
-
-                const SizedBox(height: 14),
-
-                // Status Pill
+                const SizedBox(height: 4),
+                Text(
+                  tech.domisiliKota.isNotEmpty
+                      ? 'ID #${tech.id}  •  ${tech.domisiliKota}'
+                      : 'ID Teknisi: #${tech.id}',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF64748B),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
+                    horizontal: 10,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: isOnline
@@ -730,12 +763,12 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
                     children: [
                       Icon(
                         Icons.verified_rounded,
-                        size: 15,
+                        size: 13,
                         color: isOnline
                             ? AppColors.badgeGreenText
                             : const Color(0xFF64748B),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Text(
                         isOnline
                             ? 'Status: Aktif (Online)'
@@ -751,82 +784,61 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
                     ],
                   ),
                 ),
-
-                const SizedBox(height: 12),
-
-                Text(
-                  tech.name,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0F172A),
-                    letterSpacing: -0.3,
-                  ),
-                ),
-
-                const SizedBox(height: 6),
-
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Text(
-                    tech.domisiliKota.isNotEmpty
-                        ? 'ID Teknisi: #${tech.id}  •  ${tech.domisiliKota}'
-                        : 'ID Teknisi: #${tech.id}',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF64748B),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-
-                // 3 Metric Cards (Data Asli API)
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildMetricTile(
-                        icon: Icons.star_rounded,
-                        iconColor: const Color(0xFFD97706),
-                        iconBgColor: const Color(0xFFFEF3C7),
-                        title: tech.formattedRating,
-                        subtitle: 'Rating Rata',
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildMetricTile(
-                        icon: Icons.sync_rounded,
-                        iconColor: const Color(0xFF0066B2),
-                        iconBgColor: const Color(0xFFE3F0FF),
-                        title: '${_orderState.jumlahProses}',
-                        subtitle: 'Dalam Proses',
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildMetricTile(
-                        icon: Icons.check_circle_outline_rounded,
-                        iconColor: const Color(0xFF059669),
-                        iconBgColor: const Color(0xFFDCFCE7),
-                        title: '${_orderState.jumlahSelesai}',
-                        subtitle: 'Selesai',
-                      ),
-                    ),
-                  ],
-                ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatsRow() {
+    final tech = _orderState.technician;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildMetricTile(
+              icon: Icons.star_rounded,
+              iconColor: const Color(0xFFD97706),
+              iconBgColor: const Color(0xFFFEF3C7),
+              title: tech.formattedRating,
+              subtitle: 'Rating Rata',
+            ),
+          ),
+          Container(width: 1, height: 36, color: const Color(0xFFE2E8F0)),
+          Expanded(
+            child: _buildMetricTile(
+              icon: Icons.sync_rounded,
+              iconColor: const Color(0xFF0077C8),
+              iconBgColor: const Color(0xFFEFF6FF),
+              title: '${_orderState.jumlahProses}',
+              subtitle: 'Dalam Proses',
+            ),
+          ),
+          Container(width: 1, height: 36, color: const Color(0xFFE2E8F0)),
+          Expanded(
+            child: _buildMetricTile(
+              icon: Icons.task_alt_rounded,
+              iconColor: const Color(0xFF16A34A),
+              iconBgColor: const Color(0xFFDCFCE7),
+              title: '${_orderState.jumlahSelesai}',
+              subtitle: 'Selesai',
             ),
           ),
         ],
@@ -841,29 +853,23 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
     required String title,
     required String subtitle,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
       child: Column(
         children: [
           Container(
-            width: 30,
-            height: 30,
+            padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: iconBgColor,
-              borderRadius: BorderRadius.circular(9),
+              shape: BoxShape.circle,
             ),
-            child: Icon(icon, size: 17, color: iconColor),
+            child: Icon(icon, color: iconColor, size: 16),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             title,
             style: GoogleFonts.plusJakartaSans(
-              fontSize: 16,
+              fontSize: 13.5,
               fontWeight: FontWeight.w800,
               color: const Color(0xFF0F172A),
             ),
@@ -874,8 +880,8 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
             textAlign: TextAlign.center,
             style: GoogleFonts.plusJakartaSans(
               fontSize: 11,
-              fontWeight: FontWeight.w600,
               color: const Color(0xFF64748B),
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
@@ -891,13 +897,13 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 1.2),
-        boxShadow: [
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: const [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
         ],
       ),
@@ -1024,13 +1030,13 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 1.2),
-        boxShadow: [
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: const [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
         ],
       ),
@@ -1183,151 +1189,143 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
   }
 
   Widget _buildAccountMenuCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Text(
+            'PENGATURAN & BANTUAN MITRA',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF64748B),
+              letterSpacing: 0.8,
+            ),
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE3F0FF),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Icon(
-                  Icons.settings_outlined,
-                  size: 19,
-                  color: Color(0xFF0066B2),
-                ),
+        ),
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x060F172A),
+                blurRadius: 10,
+                offset: Offset(0, 3),
               ),
-              const SizedBox(width: 11),
-              Text(
-                'Pengaturan & Bantuan Mitra',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF0F172A),
-                  letterSpacing: -0.2,
+            ],
+          ),
+          child: Column(
+            children: [
+              _buildMenuActionRow(
+                icon: Icons.edit_note_rounded,
+                iconColor: const Color(0xFF0077C8),
+                iconBgColor: const Color(0xFFEFF6FF),
+                title: 'Perbarui Data & Dokumen Profil',
+                subtitle:
+                    'Perbarui identitas, kota domisili, keahlian & dokumen e-KTP',
+                onTap: () => _showEditProfileSheet(context),
+              ),
+              const Divider(
+                height: 1,
+                thickness: 1,
+                color: Color(0xFFF1F5F9),
+                indent: 58,
+                endIndent: 14,
+              ),
+              _buildMenuActionRow(
+                icon: Icons.lock_reset_rounded,
+                iconColor: const Color(0xFF475569),
+                iconBgColor: const Color(0xFFF1F5F9),
+                title: 'Ubah PIN Keamanan',
+                subtitle:
+                    'Perbarui 6 digit PIN keamanan untuk login akun teknisi',
+                onTap: () => _showChangePinSheet(context),
+              ),
+              const Divider(
+                height: 1,
+                thickness: 1,
+                color: Color(0xFFF1F5F9),
+                indent: 58,
+                endIndent: 14,
+              ),
+              _buildMenuActionRow(
+                icon: Icons.support_agent_rounded,
+                iconColor: const Color(0xFF25D366),
+                iconBgColor: const Color(0xFFDCFCE7),
+                title: 'Pusat Bantuan & Dispatcher AcPair',
+                subtitle: 'Bantuan kendala pesanan atau verifikasi akun',
+                onTap: () => _showFeatureInfoSnackBar(
+                  'Pusat Bantuan Mitra AcPair siap melayani melalui WhatsApp Koordinator Operasional.',
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _buildMenuActionRow(
-            icon: Icons.edit_note_rounded,
-            title: 'Perbarui Data & Dokumen Profil',
-            subtitle:
-                'Perbarui identitas, kota domisili, keahlian & dokumen e-KTP',
-            onTap: () => _showEditProfileSheet(context),
-          ),
-          const SizedBox(height: 10),
-          _buildMenuActionRow(
-            icon: Icons.lock_reset_rounded,
-            title: 'Ubah PIN Keamanan',
-            subtitle: 'Perbarui 6 digit PIN keamanan untuk login akun teknisi',
-            onTap: () => _showChangePinSheet(context),
-          ),
-          const SizedBox(height: 10),
-          _buildMenuActionRow(
-            icon: Icons.support_agent_rounded,
-            title: 'Pusat Bantuan & Dispatcher AcPair',
-            subtitle: 'Bantuan kendala pesanan atau verifikasi akun',
-            onTap: () => _showFeatureInfoSnackBar(
-              'Pusat Bantuan Mitra AcPair siap melayani melalui WhatsApp Koordinator Operasional.',
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Widget _buildMenuActionRow({
     required IconData icon,
+    required Color iconColor,
+    required Color iconBgColor,
     required String title,
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: const Color(0xFFF8FAFC),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE3F0FF),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(icon, size: 20, color: const Color(0xFF0066B2)),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: iconBgColor,
+                borderRadius: BorderRadius.circular(10),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF0F172A),
-                      ),
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F172A),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                        height: 1.35,
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      color: const Color(0xFF64748B),
                     ),
-                  ],
-                ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: Color(0xFF94A3B8),
+              size: 20,
+            ),
+          ],
         ),
       ),
     );

@@ -344,716 +344,411 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
+  @override
   Widget build(BuildContext context) {
-    final int pinLength = _pinController.text.trim().length;
-    final bool isPhoneFilled = _phoneController.text.trim().length >= 8;
-    final bool isPinComplete = pinLength == 6;
-    final bool isFormReady = isPhoneFilled && isPinComplete;
-
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: const Color(0xFFF3F7FB),
-        body: Container(
-          width: double.infinity,
-          height: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFFEAF2FA),
-                Color(0xFFF3F7FB),
-                Color(0xFFF6F9FC),
-              ],
-              stops: [0.0, 0.45, 1.0],
-            ),
-          ),
-          child: SafeArea(
-            child: Center(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20.0,
-                  vertical: 24.0,
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // App Brand Squircle Logo
-                      Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: Colors.white,
-                            width: 1.5,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.10),
-                              blurRadius: 24,
-                              spreadRadius: 0,
-                              offset: const Offset(0, 8),
-                            ),
-                            BoxShadow(
-                              color:
-                                  const Color(0xFF0F172A).withValues(alpha: 0.04),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        padding: const EdgeInsets.all(11),
-                        child: Image.asset(
-                          'assets/images/acpair_teknisi.png',
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const Icon(
-                            Icons.ac_unit_rounded,
-                            color: AppColors.primary,
-                            size: 32,
-                          ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const SizedBox(height: 12),
+
+                    // Logo tanpa background & tanpa card
+                    SizedBox(
+                      width: 96,
+                      height: 96,
+                      child: Image.asset(
+                        'assets/images/acpair_teknisi.png',
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Icon(
+                          Icons.ac_unit_rounded,
+                          color: AppColors.primary,
+                          size: 56,
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 16),
 
-                      const SizedBox(height: 14),
+                    // Centered Headline
+                    Text(
+                      'Masuk Mitra Teknisi',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
 
-                      // Brand Name
-                      Text(
-                        'AcPair Teknisi',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0B2D5C),
-                          letterSpacing: -0.5,
+                    // Centered Subtitle
+                    Text(
+                      'Kelola pesanan servis AC dan pantau komisi harian Anda dengan cepat.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textMuted,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 30),
+
+                    // Phone Input Field (flat modern, konsisten dengan acpair_pelanggan)
+                    Container(
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _isPhoneFocused
+                              ? AppColors.primary
+                              : const Color(0xFFE2E8F0),
+                          width: _isPhoneFocused ? 1.6 : 1.2,
                         ),
                       ),
-
-                      const SizedBox(height: 22),
-
-                      // Main Login White Card
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(
-                            color: Colors.white,
-                            width: 1,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color:
-                                  const Color(0xFF0F172A).withValues(alpha: 0.06),
-                              blurRadius: 32,
-                              spreadRadius: 0,
-                              offset: const Offset(0, 14),
-                            ),
-                            BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.04),
-                              blurRadius: 12,
-                              spreadRadius: 0,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Title Section
-                            Text(
-                              'Masuk Mitra Teknisi',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                color: const Color(0xFF0F172A),
-                                letterSpacing: -0.4,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Kelola pesanan servis AC dan pantau komisi harian Anda dengan cepat.',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF64748B),
-                                height: 1.45,
-                              ),
-                            ),
-
-                            const SizedBox(height: 22),
-
-                            // Form: Phone Input Label + Live Check Indicator
-                            Row(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _phoneFocusNode.requestFocus(),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    'Nomor HP / WhatsApp Terdaftar',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                ),
-                                if (isPhoneFilled)
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 17,
-                                    color: Color(0xFF10B981),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              curve: Curves.easeOut,
-                              decoration: BoxDecoration(
-                                color: _isPhoneFocused
-                                    ? Colors.white
-                                    : const Color(0xFFEEF3F9),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
+                                _WhatsAppPhoneBubbleIcon(
                                   color: _isPhoneFocused
                                       ? AppColors.primary
-                                      : isPhoneFilled
-                                          ? const Color(0xFF10B981)
-                                              .withValues(alpha: 0.45)
-                                          : const Color(0xFFE2E8F0)
-                                              .withValues(alpha: 0.8),
-                                  width: _isPhoneFocused ? 1.8 : 1.2,
+                                      : const Color(0xFF0F172A),
+                                  size: 21,
                                 ),
-                                boxShadow: _isPhoneFocused
-                                    ? [
-                                        BoxShadow(
-                                          color: AppColors.primary
-                                              .withValues(alpha: 0.12),
-                                          blurRadius: 14,
-                                          offset: const Offset(0, 4),
-                                        ),
-                                      ]
-                                    : const [],
-                              ),
-                              child: Row(
-                                children: [
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => _phoneFocusNode.requestFocus(),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 16,
-                                            right: 12,
-                                            top: 14,
-                                            bottom: 14,
-                                          ),
-                                          child: _WhatsAppPhoneBubbleIcon(
-                                            color: isPhoneFilled &&
-                                                    !_isPhoneFocused
-                                                ? const Color(0xFF10B981)
-                                                : _isPhoneFocused
-                                                    ? AppColors.primary
-                                                    : const Color(0xFF1E293B),
-                                            size: 21,
-                                          ),
-                                        ),
-                                        Container(
-                                          width: 1.2,
-                                          height: 22,
-                                          color: const Color(0xFFCBD5E1),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Text(
-                                          _selectedCountryCode,
-                                          style: GoogleFonts.plusJakartaSans(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                                            color: const Color(0xFF0F172A),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _phoneController,
-                                      focusNode: _phoneFocusNode,
-                                      keyboardType: TextInputType.phone,
-                                      textInputAction: TextInputAction.next,
-                                      autofillHints: const [
-                                        AutofillHints.telephoneNumberNational,
-                                      ],
-                                      onSubmitted: (_) {
-                                        FocusScope.of(context)
-                                            .requestFocus(_pinFocusNode);
-                                      },
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                        color: const Color(0xFF0F172A),
-                                        letterSpacing: 0.2,
-                                      ),
-                                      decoration: InputDecoration(
-                                        hintText:
-                                            'Masukkan nomor HP / WhatsApp',
-                                        hintStyle: GoogleFonts.plusJakartaSans(
-                                          color: const Color(0xFF94A3B8),
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 16,
-                                        ),
-                                        border: InputBorder.none,
-                                        suffixIcon:
-                                            _phoneController.text.isNotEmpty
-                                                ? IconButton(
-                                                    constraints:
-                                                        const BoxConstraints(
-                                                      minWidth: 48,
-                                                      minHeight: 48,
-                                                    ),
-                                                    icon: const Icon(
-                                                      Icons.cancel_rounded,
-                                                      size: 19,
-                                                      color: AppColors.textLight,
-                                                    ),
-                                                    onPressed: () {
-                                                      HapticFeedback
-                                                          .selectionClick();
-                                                      setState(() {
-                                                        _phoneController.clear();
-                                                      });
-                                                    },
-                                                  )
-                                                : null,
-                                      ),
-                                      onChanged: (_) => setState(() {}),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(height: 18),
-
-                            // Form: PIN Input Label + 6-Dot Visual Progress + Lupa PIN Pill
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'PIN Keamanan / Sandi 6 Digit',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF1E293B),
-                                    ),
-                                  ),
+                                const SizedBox(width: 12),
+                                Container(
+                                  height: 22,
+                                  width: 1.2,
+                                  color: const Color(0xFFE2E8F0),
                                 ),
-                                const SizedBox(width: 6),
-                                // 6-Dot Visual PIN Progress for Lay Users
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: List.generate(6, (index) {
-                                    final bool isFilled = index < pinLength;
-                                    return AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 160),
-                                      margin: const EdgeInsets.symmetric(
-                                        horizontal: 2,
-                                      ),
-                                      width: isFilled ? 7.5 : 6,
-                                      height: isFilled ? 7.5 : 6,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: isPinComplete
-                                            ? const Color(0xFF10B981)
-                                            : isFilled
-                                                ? AppColors.primary
-                                                : const Color(0xFFCBD5E1),
-                                      ),
-                                    );
-                                  }),
-                                ),
-                                const SizedBox(width: 8),
-                                Material(
-                                  color: const Color(0xFFEFF6FF),
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: InkWell(
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              const ForgotPinScreen(),
-                                        ),
-                                      );
-                                    },
-                                    borderRadius: BorderRadius.circular(999),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius:
-                                            BorderRadius.circular(999),
-                                        border: Border.all(
-                                          color: const Color(0xFFBFDBFE),
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'Lupa PIN?',
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.primary,
-                                        ),
-                                      ),
-                                    ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  _selectedCountryCode,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF0F172A),
+                                    letterSpacing: 0.2,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              curve: Curves.easeOut,
-                              decoration: BoxDecoration(
-                                color: _isPinFocused
-                                    ? Colors.white
-                                    : const Color(0xFFEEF3F9),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: _isPinFocused
-                                      ? AppColors.primary
-                                      : isPinComplete
-                                          ? const Color(0xFF10B981)
-                                              .withValues(alpha: 0.5)
-                                          : const Color(0xFFE2E8F0)
-                                              .withValues(alpha: 0.8),
-                                  width: _isPinFocused ? 1.8 : 1.2,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _phoneController,
+                              focusNode: _phoneFocusNode,
+                              enabled: !_isLoading,
+                              keyboardType: TextInputType.phone,
+                              textInputAction: TextInputAction.next,
+                              autofillHints: const [
+                                AutofillHints.telephoneNumberNational,
+                              ],
+                              onSubmitted: (_) {
+                                FocusScope.of(context)
+                                    .requestFocus(_pinFocusNode);
+                              },
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF0F172A),
+                                letterSpacing: 0.3,
+                              ),
+                              cursorColor: AppColors.primary,
+                              decoration: InputDecoration(
+                                hintText: '812-8823-9014',
+                                hintStyle: GoogleFonts.plusJakartaSans(
+                                  color: const Color(0xFF94A3B8),
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w500,
                                 ),
-                                boxShadow: _isPinFocused
-                                    ? [
-                                        BoxShadow(
-                                          color: AppColors.primary
-                                              .withValues(alpha: 0.12),
-                                          blurRadius: 14,
-                                          offset: const Offset(0, 4),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                                suffixIcon: _phoneController.text.isNotEmpty
+                                    ? IconButton(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 36,
+                                          minHeight: 36,
                                         ),
-                                      ]
-                                    : const [],
-                              ),
-                              child: Row(
-                                children: [
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => _pinFocusNode.requestFocus(),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 16,
-                                            right: 12,
-                                            top: 14,
-                                            bottom: 14,
-                                          ),
-                                          child: Icon(
-                                            isPinComplete
-                                                ? Icons.lock_rounded
-                                                : Icons.lock_outline_rounded,
-                                            size: 21,
-                                            color: isPinComplete
-                                                ? const Color(0xFF10B981)
-                                                : _isPinFocused
-                                                    ? AppColors.primary
-                                                    : const Color(0xFF1E293B),
-                                          ),
+                                        icon: const Icon(
+                                          Icons.cancel_rounded,
+                                          size: 18,
+                                          color: AppColors.textLight,
                                         ),
-                                        Container(
-                                          width: 1.2,
-                                          height: 22,
-                                          color: const Color(0xFFCBD5E1),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _pinController,
-                                      focusNode: _pinFocusNode,
-                                      obscureText: _obscurePin,
-                                      obscuringCharacter: '•',
-                                      keyboardType: TextInputType.number,
-                                      textInputAction: TextInputAction.done,
-                                      onSubmitted: (_) => _handleLogin(),
-                                      onChanged: (val) {
-                                        if (val.trim().length == 6) {
-                                          HapticFeedback.lightImpact();
-                                        }
-                                        setState(() {});
-                                      },
-                                      maxLength: 6,
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.digitsOnly,
-                                      ],
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: _obscurePin ? 5.0 : 2.0,
-                                        color: const Color(0xFF0F172A),
-                                      ),
-                                      decoration: InputDecoration(
-                                        counterText: '',
-                                        hintText: 'Masukkan 6 angka PIN',
-                                        hintStyle: GoogleFonts.plusJakartaSans(
-                                          color: const Color(0xFF94A3B8),
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 0,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 16,
-                                        ),
-                                        suffixIcon: IconButton(
-                                          constraints: const BoxConstraints(
-                                            minWidth: 48,
-                                            minHeight: 48,
-                                          ),
-                                          icon: Icon(
-                                            _obscurePin
-                                                ? Icons.visibility_off_outlined
-                                                : Icons.visibility_outlined,
-                                            size: 21,
-                                            color: _obscurePin
-                                                ? const Color(0xFF64748B)
-                                                : AppColors.primary,
-                                          ),
-                                          onPressed: () {
-                                            HapticFeedback.selectionClick();
-                                            setState(() {
-                                              _obscurePin = !_obscurePin;
-                                            });
-                                          },
-                                        ),
-                                        border: InputBorder.none,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(height: 14),
-
-                            // Security / Operational Helper Note (with green shield checkmark in soft callout)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF0FDF4),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: const Color(0xFFDCFCE7),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Padding(
-                                    padding: EdgeInsets.only(top: 1),
-                                    child: Icon(
-                                      Icons.verified_user_outlined,
-                                      size: 17,
-                                      color: Color(0xFF10B981),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Gunakan nomor ponsel yang didaftarkan ke koordinator operasional',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: const Color(0xFF334155),
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            // Login Button with dynamic readiness elevation
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF0066B2).withValues(
-                                      alpha: isFormReady ? 0.32 : 0.18,
-                                    ),
-                                    blurRadius: isFormReady ? 20 : 12,
-                                    offset: Offset(0, isFormReady ? 8 : 5),
-                                  ),
-                                ],
-                              ),
-                              child: SizedBox(
-                                width: double.infinity,
-                                height: 54,
-                                child: ElevatedButton(
-                                  onPressed: _isLoading
-                                      ? null
-                                      : () {
-                                          HapticFeedback.lightImpact();
-                                          _handleLogin();
+                                        onPressed: () {
+                                          HapticFeedback.selectionClick();
+                                          setState(() {
+                                            _phoneController.clear();
+                                          });
                                         },
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: isFormReady
-                                        ? const Color(0xFF005CA3)
-                                        : const Color(0xFF0066B2),
-                                    disabledBackgroundColor:
-                                        const Color(0xFF0066B2)
-                                            .withValues(alpha: 0.7),
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
-                                    ),
-                                  ),
-                                  child: _isLoading
-                                      ? const SizedBox(
-                                          width: 22,
-                                          height: 22,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.5,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                'Masuk ke Aplikasi Teknisi',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style:
-                                                    GoogleFonts.plusJakartaSans(
-                                                  fontSize: 15.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  letterSpacing: -0.1,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Icon(
-                                              Icons.arrow_forward_rounded,
-                                              size: 19,
-                                            ),
-                                          ],
-                                        ),
-                                ),
+                                      )
+                                    : null,
                               ),
+                              onChanged: (_) => setState(() {}),
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
 
-                            const SizedBox(height: 18),
-
-                            // Register CTA Footer inside Soft Separated Container (Prevents Mis-tap)
-                            Material(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(16),
-                              child: InkWell(
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  TechnicianState().reset();
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const RegisterStep1Screen(),
-                                    ),
-                                  );
-                                },
-                                borderRadius: BorderRadius.circular(16),
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: const Color(0xFFE2E8F0),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Wrap(
-                                    alignment: WrapAlignment.center,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 4,
-                                    runSpacing: 3,
-                                    children: [
-                                      Text(
-                                        'Belum terdaftar sebagai mitra teknisi?',
-                                        textAlign: TextAlign.center,
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF64748B),
-                                        ),
-                                      ),
-                                      Text(
-                                        'Daftar Sekarang & Mulai Terima Job',
-                                        textAlign: TextAlign.center,
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF0066B2),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                    // PIN Input Field (tanpa 6-dot progress & tanpa kartu info hijau)
+                    Container(
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _isPinFocused
+                              ? AppColors.primary
+                              : const Color(0xFFE2E8F0),
+                          width: _isPinFocused ? 1.6 : 1.2,
                         ),
                       ),
-                    ],
-                  ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _pinFocusNode.requestFocus(),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.lock_outline_rounded,
+                                  color: Color(0xFF0F172A),
+                                  size: 21,
+                                ),
+                                const SizedBox(width: 12),
+                                Container(
+                                  height: 22,
+                                  width: 1.2,
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: _pinController,
+                              focusNode: _pinFocusNode,
+                              enabled: !_isLoading,
+                              obscureText: _obscurePin,
+                              obscuringCharacter: '•',
+                              keyboardType: TextInputType.number,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _handleLogin(),
+                              onChanged: (val) {
+                                if (val.trim().length == 6) {
+                                  HapticFeedback.lightImpact();
+                                }
+                                setState(() {});
+                              },
+                              maxLength: 6,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: _obscurePin ? 3.5 : 2.0,
+                                color: const Color(0xFF0F172A),
+                              ),
+                              cursorColor: AppColors.primary,
+                              decoration: InputDecoration(
+                                counterText: '',
+                                hintText: 'Masukkan 6 digit PIN',
+                                hintStyle: GoogleFonts.plusJakartaSans(
+                                  color: const Color(0xFF94A3B8),
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0,
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              _obscurePin
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              size: 20,
+                              color: const Color(0xFF94A3B8),
+                            ),
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _obscurePin = !_obscurePin;
+                              });
+                            },
+                            splashRadius: 20,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Lupa PIN? di kanan (tanpa 6 titik di kiri)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _isLoading
+                            ? null
+                            : () {
+                                HapticFeedback.selectionClick();
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const ForgotPinScreen(),
+                                  ),
+                                );
+                              },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Lupa PIN?',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+
+                    // Primary Action Button (Solid #0073B7, tanpa shadow glow)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton(
+                        onPressed: _isLoading
+                            ? null
+                            : () {
+                                HapticFeedback.lightImpact();
+                                _handleLogin();
+                              },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor:
+                              AppColors.primary.withValues(alpha: 0.7),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                        ),
+                        child: _isLoading
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white),
+                                ),
+                              )
+                            : Text(
+                                'Masuk ke Aplikasi Teknisi',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+
+                    // Footer Switcher to Register
+                    InkWell(
+                      onTap: _isLoading
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              TechnicianState().reset();
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const RegisterStep1Screen(),
+                                ),
+                              );
+                            },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 4,
+                          horizontal: 6,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: RichText(
+                            text: TextSpan(
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 13.5,
+                                color: AppColors.textMuted,
+                              ),
+                              children: const [
+                                TextSpan(
+                                  text:
+                                      'Belum terdaftar sebagai mitra teknisi? ',
+                                ),
+                                TextSpan(
+                                  text: 'Daftar Sekarang & Mulai Terima Job',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                 ),
               ),
             ),

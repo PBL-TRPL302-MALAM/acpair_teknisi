@@ -408,7 +408,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: const Color(0xFFF3F7FB),
+        backgroundColor: Colors.white,
         appBar: AppBar(
           backgroundColor: Colors.white,
           elevation: 0,
@@ -481,40 +481,24 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
             ),
           ),
         ),
-        body: Container(
-          width: double.infinity,
-          height: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFFEAF2FA),
-                Color(0xFFF3F7FB),
-                Color(0xFFF6F9FC),
-              ],
-              stops: [0.0, 0.45, 1.0],
-            ),
-          ),
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  children: [
-                    _buildHeaderCard(),
-                    const SizedBox(height: 16),
-                    if (_stage == _ForgotPinStage.inputEmail)
-                      _buildEmailStageCard(),
-                    if (_stage == _ForgotPinStage.verifyOtp)
-                      _buildOtpStageCard(),
-                    if (_stage == _ForgotPinStage.setNewPin)
-                      _buildNewPinStageCard(),
-                  ],
-                ),
+        body: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                children: [
+                  _buildHeaderCard(),
+                  const SizedBox(height: 16),
+                  if (_stage == _ForgotPinStage.inputEmail)
+                    _buildEmailStageCard(),
+                  if (_stage == _ForgotPinStage.verifyOtp)
+                    _buildOtpStageCard(),
+                  if (_stage == _ForgotPinStage.setNewPin)
+                    _buildNewPinStageCard(),
+                ],
               ),
             ),
           ),
@@ -528,15 +512,8 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -594,15 +571,8 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,17 +589,15 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
           AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             decoration: BoxDecoration(
-              color: _emailFocusNode.hasFocus
-                  ? Colors.white
-                  : const Color(0xFFEEF3F9),
-              borderRadius: BorderRadius.circular(16),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: _emailFocusNode.hasFocus
                     ? AppColors.primary
                     : isEmailValid
-                        ? const Color(0xFF10B981).withValues(alpha: 0.45)
+                        ? const Color(0xFF10B981).withValues(alpha: 0.6)
                         : const Color(0xFFE2E8F0),
-                width: _emailFocusNode.hasFocus ? 1.8 : 1.2,
+                width: _emailFocusNode.hasFocus ? 1.6 : 1.2,
               ),
             ),
             child: Row(
@@ -676,7 +644,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
-            height: 50,
+            height: 54,
             child: ElevatedButton(
               onPressed: _isLoading
                   ? null
@@ -685,7 +653,9 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
                       _sendOtp(resend: false);
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0066B2),
+                backgroundColor: AppColors.primary,
+                disabledBackgroundColor:
+                    AppColors.primary.withValues(alpha: 0.7),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -723,15 +693,8 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,10 +767,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
                     duration: const Duration(milliseconds: 160),
                     height: 52,
                     decoration: BoxDecoration(
-                      color: _otpFocusNodes[index].hasFocus ||
-                              _otpControllers[index].text.isNotEmpty
-                          ? Colors.white
-                          : const Color(0xFFEEF3F9),
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         color: _otpFocusNodes[index].hasFocus
@@ -815,7 +775,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
                             : isOtpComplete
                                 ? const Color(0xFF10B981)
                                 : const Color(0xFFE2E8F0),
-                        width: _otpFocusNodes[index].hasFocus ? 2 : 1.2,
+                        width: _otpFocusNodes[index].hasFocus ? 1.6 : 1.2,
                       ),
                     ),
                     child: Center(
@@ -942,7 +902,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
-            height: 50,
+            height: 54,
             child: ElevatedButton(
               onPressed: _isLoading
                   ? null
@@ -951,7 +911,9 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
                       _verifyOtp();
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0066B2),
+                backgroundColor: AppColors.primary,
+                disabledBackgroundColor:
+                    AppColors.primary.withValues(alpha: 0.7),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -986,15 +948,8 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1010,15 +965,13 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
-              color: _newPinFocusNode.hasFocus
-                  ? Colors.white
-                  : const Color(0xFFEEF3F9),
-              borderRadius: BorderRadius.circular(16),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: _newPinFocusNode.hasFocus
                     ? AppColors.primary
                     : const Color(0xFFE2E8F0),
-                width: _newPinFocusNode.hasFocus ? 1.8 : 1.2,
+                width: _newPinFocusNode.hasFocus ? 1.6 : 1.2,
               ),
             ),
             child: TextField(
@@ -1074,15 +1027,13 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
-              color: _confirmPinFocusNode.hasFocus
-                  ? Colors.white
-                  : const Color(0xFFEEF3F9),
-              borderRadius: BorderRadius.circular(16),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: _confirmPinFocusNode.hasFocus
                     ? AppColors.primary
                     : const Color(0xFFE2E8F0),
-                width: _confirmPinFocusNode.hasFocus ? 1.8 : 1.2,
+                width: _confirmPinFocusNode.hasFocus ? 1.6 : 1.2,
               ),
             ),
             child: TextField(
@@ -1129,7 +1080,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
-            height: 50,
+            height: 54,
             child: ElevatedButton(
               onPressed: _isLoading
                   ? null
@@ -1138,7 +1089,9 @@ class _ForgotPinScreenState extends State<ForgotPinScreen>
                       _submitNewPin();
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0066B2),
+                backgroundColor: AppColors.primary,
+                disabledBackgroundColor:
+                    AppColors.primary.withValues(alpha: 0.7),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(

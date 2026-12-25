@@ -350,7 +350,7 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen>
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: const Color(0xFFF3F7FB),
+        backgroundColor: Colors.white,
         appBar: AppBar(
           backgroundColor: Colors.white,
           elevation: 0,
@@ -424,134 +424,94 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen>
             ),
           ),
         ),
-        body: Container(
-          width: double.infinity,
-          height: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFFEAF2FA),
-                Color(0xFFF3F7FB),
-                Color(0xFFF6F9FC),
-              ],
-              stops: [0.0, 0.45, 1.0],
-            ),
-          ),
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  children: [
-                    _buildEmailInfoBanner(),
-                    const SizedBox(height: 16),
-                    _buildOtpSection(
-                      isOtpComplete: isOtpComplete,
-                      isVerified: isVerified,
-                    ),
-                    const SizedBox(height: 100),
-                  ],
-                ),
+        body: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                children: [
+                  _buildEmailInfoBanner(),
+                  const SizedBox(height: 16),
+                  _buildOtpSection(
+                    isOtpComplete: isOtpComplete,
+                    isVerified: isVerified,
+                  ),
+                  const SizedBox(height: 100),
+                ],
               ),
             ),
           ),
         ),
         bottomSheet: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          decoration: BoxDecoration(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: const BoxDecoration(
             color: Colors.white,
-            border: const Border(
+            border: Border(
               top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.06),
-                blurRadius: 16,
-                offset: const Offset(0, -4),
-              ),
-            ],
           ),
           child: SafeArea(
             child: Center(
               heightFactor: 1,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF0066B2).withValues(
-                          alpha: isReady ? 0.30 : 0.16,
-                        ),
-                        blurRadius: isReady ? 18 : 10,
-                        offset: Offset(0, isReady ? 6 : 4),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 54,
+                  child: ElevatedButton(
+                    onPressed: _isVerifying
+                        ? null
+                        : () {
+                            HapticFeedback.lightImpact();
+                            _verifyAndContinue();
+                          },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      disabledBackgroundColor:
+                          AppColors.primary.withValues(alpha: 0.7),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                    ],
-                  ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      onPressed: _isVerifying
-                          ? null
-                          : () {
-                              HapticFeedback.lightImpact();
-                              _verifyAndContinue();
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isReady
-                            ? const Color(0xFF005CA3)
-                            : const Color(0xFF0066B2),
-                        disabledBackgroundColor:
-                            const Color(0xFF0066B2).withValues(alpha: 0.7),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: _isVerifying
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    isVerified
-                                        ? 'Lanjut: Upload Dokumen'
-                                        : 'Verifikasi OTP & Lanjut',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.1,
-                                    ),
+                    ),
+                    child: _isVerifying
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  isVerified
+                                      ? 'Lanjut: Upload Dokumen'
+                                      : 'Verifikasi OTP & Lanjut',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                const Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 19,
-                                ),
-                              ],
-                            ),
-                    ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 19,
+                              ),
+                            ],
+                          ),
                   ),
                 ),
               ),
@@ -567,15 +527,8 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen>
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -637,15 +590,8 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen>
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -964,7 +910,7 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen>
       duration: const Duration(milliseconds: 160),
       height: 54,
       decoration: BoxDecoration(
-        color: hasFocus || hasValue ? Colors.white : const Color(0xFFEEF3F9),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: hasFocus
@@ -974,17 +920,8 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen>
                   : hasValue
                       ? AppColors.primary.withValues(alpha: 0.5)
                       : const Color(0xFFE2E8F0),
-          width: hasFocus ? 2.0 : 1.3,
+          width: hasFocus ? 1.6 : 1.2,
         ),
-        boxShadow: hasFocus
-            ? [
-                BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.14),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ]
-            : const [],
       ),
       child: Center(
         child: TextField(

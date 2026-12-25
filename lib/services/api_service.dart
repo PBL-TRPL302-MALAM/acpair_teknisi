@@ -1020,13 +1020,18 @@ class ApiService {
               .timeout(const Duration(seconds: 8));
           final body = _tryDecodeJson(res.body);
           if (await _handleUnauthorizedIfNeeded(res.statusCode, body)) {
-            return {
-              'status_verifikasi': 'menunggu',
-              'message': _extractErrorMessage(
+            return ApiResponse(
+              success: false,
+              message: _extractErrorMessage(
                 body,
                 'Sesi Anda telah berakhir. Silakan login ulang.',
               ),
-            };
+              data: {
+                'status_verifikasi': 'menunggu',
+                ...body,
+              },
+              statusCode: res.statusCode,
+            );
           }
           if (res.statusCode < 200 || res.statusCode >= 500) continue;
           final Map<String, dynamic> root = _asMap(body['data']) ?? body;

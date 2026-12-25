@@ -12,7 +12,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('PIN Keamanan / Sandi 6 Digit'), findsOneWidget);
+      expect(find.text('Masukkan 6 digit PIN'), findsOneWidget);
       expect(find.text('Lupa PIN?'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Lupa PIN?'));

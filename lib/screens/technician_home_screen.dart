@@ -339,25 +339,10 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
         final List<OrderModel> availableOrders = _orderState.pesananTersedia;
 
         return Scaffold(
-          backgroundColor: const Color(0xFFF3F7FB),
-          body: Container(
-            width: double.infinity,
-            height: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xFFEAF2FA),
-                  Color(0xFFF3F7FB),
-                  Color(0xFFF6F9FC),
-                ],
-                stops: [0.0, 0.45, 1.0],
-              ),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Column(
+          backgroundColor: Colors.white,
+          body: SafeArea(
+            bottom: false,
+            child: Column(
                 children: [
                   // 1. Sticky Top Bar Profile (Selalu mengikuti scroll di bagian atas)
                   _buildStickyHeaderBar(isOnline),
@@ -424,7 +409,6 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                 ],
               ),
             ),
-          ),
           bottomNavigationBar: _buildBottomNavigationBar(),
         );
       },
@@ -658,178 +642,145 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                           : (isOnline
                               ? 'Status Aktif (Online) — Ketuk untuk Istirahat'
                               : 'Status Istirahat (Offline) — Ketuk untuk Aktif'),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: (isOnline && !isDeactivated)
-                              ? [
-                                  BoxShadow(
-                                    color:
-                                        AppColors.primary.withValues(alpha: 0.28),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ]
-                              : const [],
-                        ),
-                        child: Material(
-                          color: isDeactivated
-                              ? const Color(0xFFFEF2F2)
-                              : (isOnline
-                                  ? const Color(0xFF0066B2)
-                                  : const Color(0xFFEEF3F9)),
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            onTap: _isUpdatingStatus
-                                ? null
-                                : () {
-                                    HapticFeedback.lightImpact();
-                                    _handleToggleStatus(!isOnline);
-                                  },
-                            customBorder: const CircleBorder(),
-                            child: Container(
-                              width: 44,
-                              height: 44,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isDeactivated
-                                      ? const Color(0xFFFECACA)
-                                      : (isOnline
-                                          ? const Color(0xFF38BDF8)
-                                              .withValues(alpha: 0.4)
-                                          : const Color(0xFFCBD5E1)),
-                                  width: 1.2,
-                                ),
+                      child: Material(
+                        color: isDeactivated
+                            ? const Color(0xFFFEF2F2)
+                            : (isOnline
+                                ? AppColors.primary
+                                : const Color(0xFFF1F5F9)),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          onTap: _isUpdatingStatus
+                              ? null
+                              : () {
+                                  HapticFeedback.lightImpact();
+                                  _handleToggleStatus(!isOnline);
+                                },
+                          customBorder: const CircleBorder(),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isDeactivated
+                                    ? const Color(0xFFFECACA)
+                                    : (isOnline
+                                        ? AppColors.primary
+                                        : const Color(0xFFE2E8F0)),
+                                width: 1.2,
                               ),
-                              child: _isUpdatingStatus
-                                  ? SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.2,
-                                        color: isOnline
-                                            ? Colors.white
-                                            : AppColors.primary,
-                                      ),
-                                    )
-                                  : Icon(
-                                      isDeactivated
-                                          ? Icons.lock_outline_rounded
-                                          : Icons.power_settings_new_rounded,
-                                      size: 21,
-                                      color: isDeactivated
-                                          ? AppColors.error
-                                          : (isOnline
-                                              ? Colors.white
-                                              : const Color(0xFF475569)),
-                                    ),
                             ),
+                            child: _isUpdatingStatus
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: isOnline
+                                          ? Colors.white
+                                          : AppColors.primary,
+                                    ),
+                                  )
+                                : Icon(
+                                    isDeactivated
+                                        ? Icons.lock_outline_rounded
+                                        : Icons.power_settings_new_rounded,
+                                    size: 21,
+                                    color: isDeactivated
+                                        ? AppColors.error
+                                        : (isOnline
+                                            ? Colors.white
+                                            : const Color(0xFF475569)),
+                                  ),
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Notification bell with count badge - 44x44dp Tactile + Active Highlight
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: _notificationCount > 0
-                            ? [
-                                BoxShadow(
-                                  color:
-                                      AppColors.primary.withValues(alpha: 0.16),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ]
-                            : const [],
-                      ),
-                      child: Material(
-                        color: _notificationCount > 0
-                            ? const Color(0xFFE3F0FF)
-                            : const Color(0xFFEEF3F9),
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () async {
-                            HapticFeedback.selectionClick();
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const NotificationScreen(),
-                              ),
-                            );
-                            if (mounted) {
-                              _fetchNotificationCount();
-                              _fetchDashboard(showLoading: false);
-                            }
-                          },
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: _notificationCount > 0
-                                        ? const Color(0xFF93C5FD)
-                                        : const Color(0xFFDCE6F2),
-                                    width: 1.2,
-                                  ),
-                                ),
-                                child: Icon(
-                                  _notificationCount > 0
-                                      ? Icons.notifications_active_rounded
-                                      : Icons.notifications_outlined,
-                                  size: 21,
+                    // Notification bell with count badge - 44x44dp Tactile
+                    Material(
+                      color: _notificationCount > 0
+                          ? const Color(0xFFE3F0FF)
+                          : const Color(0xFFF1F5F9),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () async {
+                          HapticFeedback.selectionClick();
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const NotificationScreen(),
+                            ),
+                          );
+                          if (mounted) {
+                            _fetchNotificationCount();
+                            _fetchDashboard(showLoading: false);
+                          }
+                        },
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
                                   color: _notificationCount > 0
-                                      ? const Color(0xFF0066B2)
-                                      : const Color(0xFF0F172A),
+                                      ? const Color(0xFF93C5FD)
+                                      : const Color(0xFFE2E8F0),
+                                  width: 1.2,
                                 ),
                               ),
-                              if (_notificationCount > 0)
-                                Positioned(
-                                  right: -2,
-                                  top: -2,
-                                  child: Container(
-                                    constraints: const BoxConstraints(
-                                      minWidth: 19,
-                                      minHeight: 19,
+                              child: Icon(
+                                _notificationCount > 0
+                                    ? Icons.notifications_active_rounded
+                                    : Icons.notifications_outlined,
+                                size: 21,
+                                color: _notificationCount > 0
+                                    ? AppColors.primary
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            if (_notificationCount > 0)
+                              Positioned(
+                                right: -2,
+                                top: -2,
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 19,
+                                    minHeight: 19,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.error,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 1.5,
                                     ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5,
-                                      vertical: 1.5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.error,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      _notificationCount > 99
-                                          ? '99+'
-                                          : '$_notificationCount',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                        height: 1.1,
-                                      ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    _notificationCount > 99
+                                        ? '99+'
+                                        : '$_notificationCount',
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                      height: 1.1,
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
@@ -838,15 +789,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
               ),
             ),
           ),
-          // 3px Status Accent Bar at bottom of Sticky Header
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            height: 3,
-            width: double.infinity,
-            color: isOnline
-                ? const Color(0xFF10B981)
-                : const Color(0xFFE2E8F0),
-          ),
+          const Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
         ],
       ),
     );
@@ -912,12 +855,12 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white, width: 1.2),
-                  boxShadow: [
+                  border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+                  boxShadow: const [
                     BoxShadow(
-                      color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
+                      color: Color(0x060F172A),
+                      blurRadius: 10,
+                      offset: Offset(0, 3),
                     ),
                   ],
                 ),
@@ -1178,13 +1121,13 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
       padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white),
-        boxShadow: [
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: const [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
         ],
       ),
@@ -1751,21 +1694,21 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white, width: 1.2),
-        boxShadow: [
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: const [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           onTap: () {
             HapticFeedback.selectionClick();
             _openIncomingOrderDetail(order);
@@ -2076,13 +2019,13 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 1.2),
-        boxShadow: [
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: const [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
         ],
       ),
@@ -2249,13 +2192,13 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
           padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 22),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.white, width: 1.2),
-            boxShadow: [
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+            boxShadow: const [
               BoxShadow(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-                blurRadius: 28,
-                offset: const Offset(0, 10),
+                color: Color(0x060F172A),
+                blurRadius: 10,
+                offset: Offset(0, 3),
               ),
             ],
           ),

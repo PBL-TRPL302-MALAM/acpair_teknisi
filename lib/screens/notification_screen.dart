@@ -330,39 +330,23 @@ class _NotificationScreenState extends State<NotificationScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F7FB),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFFEAF2FA),
-              Color(0xFFF3F7FB),
-              Color(0xFFF6F9FC),
-            ],
-            stops: [0.0, 0.45, 1.0],
-          ),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              // Sticky Top Bar that reacts to scroll
-              _buildStickyAppBar(unreadCount: unreadCount),
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            // Sticky Top Bar that reacts to scroll
+            _buildStickyAppBar(unreadCount: unreadCount),
 
-              // Notification List / Empty / Error Body
-              Expanded(
-                child: RefreshIndicator(
-                  color: AppColors.primary,
-                  onRefresh: () => _fetchNotifications(showLoading: false),
-                  child: _buildBody(),
-                ),
+            // Notification List / Empty / Error Body
+            Expanded(
+              child: RefreshIndicator(
+                color: AppColors.primary,
+                onRefresh: () => _fetchNotifications(showLoading: false),
+                child: _buildBody(),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -670,13 +654,16 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(26),
-                  border: Border.all(color: Colors.white, width: 1.2),
-                  boxShadow: [
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: const Color(0xFFE2E8F0),
+                    width: 1.2,
+                  ),
+                  boxShadow: const [
                     BoxShadow(
-                      color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
+                      color: Color(0x060F172A),
+                      blurRadius: 10,
+                      offset: Offset(0, 3),
                     ),
                   ],
                 ),

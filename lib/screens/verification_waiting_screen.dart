@@ -352,7 +352,7 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
         : 'Dokumen identitas (e-KTP) atau data pendaftaran belum memenuhi standar verifikasi Admin AcPair. Silakan periksa kembali kelengkapan data dan unggah foto dokumen yang jelas.';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F7FB),
+      backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -469,64 +469,40 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
           ),
         ),
       ),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFFEAF2FA),
-              Color(0xFFF3F7FB),
-              Color(0xFFF6F9FC),
-            ],
-            stops: [0.0, 0.45, 1.0],
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: _handleCheckStatus,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
           ),
-        ),
-        child: RefreshIndicator(
-          color: AppColors.primary,
-          onRefresh: _handleCheckStatus,
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            padding: const EdgeInsets.fromLTRB(18, 22, 18, 185),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  children: [
-                    // 1. Hero Status Card
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(26),
-                        border: Border.all(
-                          color: isRejected
-                              ? const Color(0xFFFECACA)
-                              : Colors.white,
-                          width: 1.4,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0F172A)
-                                .withValues(alpha: 0.05),
-                            blurRadius: 28,
-                            offset: const Offset(0, 12),
-                          ),
-                          BoxShadow(
-                            color: (isRejected
-                                    ? AppColors.error
-                                    : AppColors.primary)
-                                .withValues(alpha: 0.04),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 185),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                children: [
+                  // 1. Hero Status Card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isRejected
+                            ? const Color(0xFFFECACA)
+                            : const Color(0xFFE2E8F0),
+                        width: 1.2,
                       ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x060F172A),
+                          blurRadius: 10,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
+                    ),
                       child: Column(
                         children: [
                           // Concentric Double-Ring Status Badge
@@ -962,7 +938,6 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
             ),
           ),
         ),
-      ),
       bottomSheet: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -988,43 +963,30 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (isRejected) ...[
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF0066B2).withValues(alpha: 0.24),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton.icon(
+                        onPressed: _isChecking
+                            ? null
+                            : () {
+                                HapticFeedback.lightImpact();
+                                _handleEditAndResubmit();
+                              },
+                        icon: const Icon(Icons.edit_note_rounded, size: 21),
+                        label: Text(
+                          'Perbaiki & Ajukan Ulang',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
                           ),
-                        ],
-                      ),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton.icon(
-                          onPressed: _isChecking
-                              ? null
-                              : () {
-                                  HapticFeedback.lightImpact();
-                                  _handleEditAndResubmit();
-                                },
-                          icon: const Icon(Icons.edit_note_rounded, size: 21),
-                          label: Text(
-                            'Perbaiki & Ajukan Ulang',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0066B2),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                       ),
@@ -1112,58 +1074,45 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
                       ],
                     ),
                   ] else ...[
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF0066B2).withValues(alpha: 0.24),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton.icon(
-                          onPressed: _isChecking
-                              ? null
-                              : () {
-                                  HapticFeedback.lightImpact();
-                                  _handleCheckStatus();
-                                },
-                          icon: _isChecking
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.sync_rounded, size: 19),
-                          label: Text(
-                            _isChecking ? 'Memeriksa Status...' : 'Cek Status',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 15,
+                    SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton.icon(
+                        onPressed: _isChecking
+                            ? null
+                            : () {
+                                HapticFeedback.lightImpact();
+                                _handleCheckStatus();
+                              },
+                        icon: _isChecking
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 19),
+                        label: Text(
+                          _isChecking ? 'Memeriksa Status...' : 'Cek Status',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 15,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0066B2),
-                            disabledBackgroundColor: const Color(0xFF0066B2)
+                            backgroundColor: AppColors.primary,
+                            disabledBackgroundColor: AppColors.primary
                                 .withValues(alpha: 0.65),
                             foregroundColor: Colors.white,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
                         ),
                       ),
-                    ),
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
