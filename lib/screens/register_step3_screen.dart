@@ -83,22 +83,41 @@ class _RegisterStep3ScreenState extends State<RegisterStep3Screen> {
       final String submittedDomisili = _state.data.domisiliKota.trim();
       final String submittedKompetensi = _state.data.buildKompetensiSummary();
       final int? submittedId = _state.data.teknisiId;
+      final bool isReapply =
+          _state.data.isResubmission && submittedId != null && submittedId > 0;
 
-      final result = await ApiService.registerTeknisi(
-        nama: submittedName,
-        noTelepon: submittedPhone,
-        email: submittedEmail,
-        otpVerifiedToken: submittedOtpToken,
-        pin: submittedPin,
-        domisiliKota: submittedDomisili,
-        kompetensi: submittedKompetensi,
-        teknisiId: submittedId,
-        latitude: _state.data.latitude,
-        longitude: _state.data.longitude,
-        fotoKameraDepanPath: selfiePath,
-        dokumenVerifikasiPath: ktpPath,
-        dokumenPendukungPath: _state.data.certificateFilePath,
-      );
+      final result = isReapply
+          ? await ApiService.reapplyTeknisi(
+              teknisiId: submittedId,
+              nama: submittedName,
+              noTelepon: submittedPhone,
+              email: submittedEmail,
+              otpVerifiedToken: submittedOtpToken,
+              pin: submittedPin,
+              domisiliKota: submittedDomisili,
+              kompetensi: submittedKompetensi,
+              token: OrderState().pendingVerificationToken,
+              latitude: _state.data.latitude,
+              longitude: _state.data.longitude,
+              fotoKameraDepanPath: selfiePath,
+              dokumenVerifikasiPath: ktpPath,
+              dokumenPendukungPath: _state.data.certificateFilePath,
+            )
+          : await ApiService.registerTeknisi(
+              nama: submittedName,
+              noTelepon: submittedPhone,
+              email: submittedEmail,
+              otpVerifiedToken: submittedOtpToken,
+              pin: submittedPin,
+              domisiliKota: submittedDomisili,
+              kompetensi: submittedKompetensi,
+              teknisiId: submittedId,
+              latitude: _state.data.latitude,
+              longitude: _state.data.longitude,
+              fotoKameraDepanPath: selfiePath,
+              dokumenVerifikasiPath: ktpPath,
+              dokumenPendukungPath: _state.data.certificateFilePath,
+            );
 
       if (!mounted) return;
 
@@ -177,11 +196,6 @@ class _RegisterStep3ScreenState extends State<RegisterStep3Screen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool hasSelfie = (_state.data.selfieFilePath ?? '').trim().isNotEmpty;
-    final bool hasKtp = (_state.data.ktpFilePath ?? '').trim().isNotEmpty;
-    final bool isFormReady =
-        _state.data.isEmailOtpVerified && hasSelfie && hasKtp;
-
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(

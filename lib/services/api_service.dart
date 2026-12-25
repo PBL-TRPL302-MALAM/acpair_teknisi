@@ -563,6 +563,140 @@ class ApiService {
     }
   }
 
+  /// POST /teknisi/{id}/reapply
+  /// Mengajukan ulang pendaftaran teknisi yang ditolak dengan menyertakan
+  /// PIN keamanan dan/atau Bearer token autentikasi yang sesuai.
+  static Future<ApiResponse> reapplyTeknisi({
+    required int teknisiId,
+    required String nama,
+    required String noTelepon,
+    required String email,
+    required String otpVerifiedToken,
+    required String pin,
+    required String domisiliKota,
+    required String kompetensi,
+    String? token,
+    double? latitude,
+    double? longitude,
+    String? fotoKameraDepanPath,
+    String? dokumenVerifikasiPath,
+    String? dokumenPendukungPath,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final String explicitToken = (token ?? '').trim();
+    final String pendingToken = OrderState().pendingVerificationToken.trim();
+    final String savedToken = (prefs.getString('token') ?? '').trim();
+    final String resolvedToken = explicitToken.isNotEmpty
+        ? explicitToken
+        : (pendingToken.isNotEmpty ? pendingToken : savedToken);
+    final String cleanPin = pin.trim();
+
+    if (teknisiId <= 0) {
+      return const ApiResponse(
+        success: false,
+        message: 'ID teknisi tidak valid untuk pengajuan ulang.',
+      );
+    }
+
+    if (cleanPin.isEmpty && resolvedToken.isEmpty) {
+      return const ApiResponse(
+        success: false,
+        message: 'PIN atau token autentikasi diperlukan untuk pengajuan ulang.',
+      );
+    }
+
+    final uri = Uri.parse('$baseUrl/teknisi/$teknisiId/reapply');
+    final bool hasCoords = latitude != null &&
+        longitude != null &&
+        !latitude.isNaN &&
+        !longitude.isNaN &&
+        latitude.abs() > 0.0001 &&
+        longitude.abs() > 0.0001;
+
+    final Map<String, String> fields = {
+      'nama': nama.trim(),
+      'no_telepon': normalizePhone(noTelepon),
+      'email': email.trim().toLowerCase(),
+      'otp_verified_token': otpVerifiedToken.trim(),
+      if (cleanPin.isNotEmpty) 'pin': cleanPin,
+      'domisili_kota': domisiliKota.trim(),
+      'kompetensi': kompetensi.trim(),
+      'teknisi_id': teknisiId.toString(),
+      if (hasCoords) 'latitude': latitude.toString(),
+      if (hasCoords) 'longitude': longitude.toString(),
+      if (hasCoords) 'lat_terakhir': latitude.toString(),
+      if (hasCoords) 'lng_terakhir': longitude.toString(),
+    };
+
+    try {
+      final http.Response response;
+      final request = await buildRegisterTeknisiMultipartRequest(
+        uri: uri,
+        fields: fields,
+        fotoKameraDepanPath: fotoKameraDepanPath,
+        dokumenVerifikasiPath: dokumenVerifikasiPath,
+        dokumenPendukungPath: dokumenPendukungPath,
+      );
+      if (resolvedToken.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $resolvedToken';
+      }
+
+      if (request.files.isNotEmpty) {
+        final streamedResponse = await request.send().timeout(_timeout);
+        response = await http.Response.fromStream(streamedResponse);
+      } else {
+        response = await http
+            .post(
+              uri,
+              headers: _headers(
+                token: resolvedToken.isNotEmpty ? resolvedToken : null,
+              ),
+              body: jsonEncode(fields),
+            )
+            .timeout(_timeout);
+      }
+
+      final body = _tryDecodeJson(response.body);
+      final bool isSuccess = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          body['success'] != false;
+
+      if (isSuccess) {
+        final String message = (body['message'] ??
+                'Pengajuan ulang berhasil dikirim, akun menunggu verifikasi Admin.')
+            .toString();
+        return ApiResponse(
+          success: true,
+          message: message,
+          data: _asMap(body['data']) ?? body,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResponse(
+        success: false,
+        message: _formatErrorWithStatusCode(
+          body,
+          response.statusCode,
+          'Pengajuan ulang gagal (kode ${response.statusCode}).',
+        ),
+        data: body,
+        statusCode: response.statusCode,
+      );
+    } on TimeoutException {
+      return const ApiResponse(
+        success: false,
+        message: 'Koneksi ke server melebihi batas waktu. Coba lagi.',
+      );
+    } catch (e) {
+      return ApiResponse(
+        success: false,
+        message: 'Tidak dapat terhubung ke server. Pastikan backend aktif.',
+        data: {'error': e.toString()},
+      );
+    }
+  }
+
   static bool isDeactivatedAvailability(dynamic rawAvailability, {String? rawMessage}) {
     final String s = (rawAvailability ?? '').toString().trim().toLowerCase();
     if (s == 'nonaktif' ||
@@ -815,12 +949,21 @@ class ApiService {
 
       // Jika status verifikasi 'ditolak'
       if (normalizedVerifikasi == 'ditolak') {
+        final String rawToken = (body['token'] ??
+                body['access_token'] ??
+                dataMap['token'] ??
+                dataMap['access_token'] ??
+                '')
+            .toString()
+            .trim();
+
         return ApiResponse(
           success: false,
           message: extractedMessage.isNotEmpty
               ? extractedMessage
               : 'Pendaftaran akun teknisi Anda ditolak oleh Admin.',
           data: {
+            if (rawToken.isNotEmpty) 'token': rawToken,
             'id': id,
             'nama': nama,
             'no_telepon': savedPhone,
@@ -1080,27 +1223,8 @@ class ApiService {
               .toString()
               .trim();
 
-          final String serverToken = (body['token'] ??
-                  root['token'] ??
-                  tekMap['token'] ??
-                  token ??
-                  '')
-              .toString()
-              .trim();
-
-          if (resolvedStatusVerif == 'disetujui' && !isNonaktif && serverToken.isNotEmpty) {
-            await saveApprovedSession(
-              token: serverToken,
-              id: teknisiId,
-              nama: nama,
-              noTelepon: phone,
-              statusKetersediaan: statusKetersediaan,
-              domisiliKota: domisiliKota,
-              kompetensi: kompetensi,
-              ratingRata: ratingRata,
-            );
-          }
-
+          // Jangan pernah mengambil atau menyimpan Bearer token dari GET /teknisi/{id}/status.
+          // Token autentikasi hanya diperoleh melalui alur login normal (POST /auth/login).
           return ApiResponse(
             success: resolvedStatusVerif != 'ditolak',
             message: msg.isNotEmpty
@@ -1114,7 +1238,6 @@ class ApiService {
                             : 'Akun Anda masih menunggu verifikasi Admin.'))),
             data: {
               'id': teknisiId,
-              if (serverToken.isNotEmpty) 'token': serverToken,
               'nama': nama,
               'no_telepon': phone,
               'status_verifikasi': resolvedStatusVerif,
@@ -2690,11 +2813,14 @@ class ApiService {
       }
 
       await _handleUnauthorizedIfNeeded(response.statusCode, body);
+      final String fallbackMessage = response.statusCode == 422
+          ? 'Data pembayaran belum valid atau belum lengkap. Periksa kembali metode dan bukti pembayaran.'
+          : 'Gagal mengonfirmasi pembayaran (kode ${response.statusCode}).';
       return ApiResponse(
         success: false,
         message: _extractErrorMessage(
           body,
-          'Gagal mengonfirmasi pembayaran (kode ${response.statusCode}).',
+          fallbackMessage,
         ),
         data: body,
         statusCode: response.statusCode,

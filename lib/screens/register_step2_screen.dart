@@ -345,7 +345,6 @@ class _RegisterStep2ScreenState extends State<RegisterStep2Screen>
         _otpControllers.where((c) => c.text.trim().isNotEmpty).length;
     final bool isOtpComplete = filledOtpCount == 6;
     final bool isVerified = _state.data.isEmailOtpVerified;
-    final bool isReady = isOtpComplete || isVerified;
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),

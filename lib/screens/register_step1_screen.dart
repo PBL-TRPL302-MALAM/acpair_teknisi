@@ -189,12 +189,6 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
     final bool isDomisiliFilled = _domisiliController.text.trim().length >= 4;
     final int pinLength = _pinController.text.trim().length;
     final bool isPinComplete = pinLength == 6;
-    final bool isStep1Ready = isNameFilled &&
-        isPhoneFilled &&
-        isEmailFilled &&
-        isDomisiliFilled &&
-        isPinComplete &&
-        _state.data.skills.isNotEmpty;
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),

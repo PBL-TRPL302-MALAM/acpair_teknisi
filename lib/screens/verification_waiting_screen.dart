@@ -199,8 +199,7 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
             : int.tryParse('${data['id'] ?? _resolvedId}') ?? _resolvedId;
         final String nama = (data['nama'] ?? _resolvedName).toString();
         final String phone = (data['no_telepon'] ?? _resolvedPhone).toString();
-        final String token =
-            (data['token'] ?? _resolvedToken).toString().trim();
+        final String token = (data['token'] ?? '').toString().trim();
         final String statusKetersediaan =
             (data['status_ketersediaan'] ?? 'offline').toString();
         final String domisiliKota =
@@ -211,6 +210,22 @@ class _VerificationWaitingScreenState extends State<VerificationWaitingScreen> {
         final double ratingRata = rawRating is num
             ? rawRating.toDouble()
             : double.tryParse('${rawRating ?? 0}') ?? 0.0;
+
+        if (token.isEmpty) {
+          _orderState.clearPendingVerificationSession();
+          if (!mounted) return;
+          _showSnackBar(
+            'Verifikasi disetujui! Silakan login untuk melanjutkan.',
+            backgroundColor: AppColors.success,
+            icon: Icons.check_circle_outline_rounded,
+          );
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+            (route) => false,
+          );
+          return;
+        }
 
         await ApiService.saveApprovedSession(
           token: token,

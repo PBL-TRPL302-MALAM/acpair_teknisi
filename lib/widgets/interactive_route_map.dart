@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
+import '../services/location_service.dart';
 import '../theme/app_colors.dart';
 
 /// Widget peta interaktif asli berbasis ubin peta jalan OpenStreetMap (OSM)
@@ -42,8 +43,11 @@ class InteractiveRouteMap extends StatefulWidget {
 }
 
 class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
-  late double _centerLat;
-  late double _centerLng;
+  double? _centerLat;
+  double? _centerLng;
+  double? _deviceLat;
+  double? _deviceLng;
+  bool _isResolvingDeviceLocation = false;
   late double _zoom;
   bool _userPanned = false;
   Offset? _lastFocalPoint;
@@ -72,10 +76,38 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
   void initState() {
     super.initState();
     _zoom = widget.initialZoom;
-    _centerLat = -6.200000;
-    _centerLng = 106.816666;
     _recalculateBounds(forceFit: true);
     _fetchOsrmRouteIfNeeded();
+    if (_centerLat == null || _centerLng == null) {
+      _resolveDeviceLocationFallback();
+    }
+  }
+
+  Future<void> _resolveDeviceLocationFallback() async {
+    if (_isResolvingDeviceLocation) return;
+    _isResolvingDeviceLocation = true;
+    try {
+      final GeoPoint? pt =
+          await LocationService.getCurrentTechnicianPosition(
+        syncToBackend: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _isResolvingDeviceLocation = false;
+        if (pt != null && pt.isValid) {
+          _deviceLat = pt.latitude;
+          _deviceLng = pt.longitude;
+          if (_centerLat == null || _centerLng == null) {
+            _recalculateBounds(forceFit: true);
+          }
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isResolvingDeviceLocation = false;
+      });
+    }
   }
 
   @override
@@ -233,6 +265,10 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
       _centerLat = widget.techLat!;
       _centerLng = widget.techLng!;
       if (forceFit) _zoom = 15.0;
+    } else if (_deviceLat != null && _deviceLng != null) {
+      _centerLat = _deviceLat!;
+      _centerLng = _deviceLng!;
+      if (forceFit) _zoom = 15.0;
     }
   }
 
@@ -257,9 +293,11 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
   }
 
   Offset _latLngToViewport(double lat, double lng, Size size) {
+    final double cLat = _centerLat ?? lat;
+    final double cLng = _centerLng ?? lng;
     final double worldSize = 256.0 * math.pow(2.0, _zoom);
-    final double cx = _lngToWorldX(_centerLng, worldSize);
-    final double cy = _latToWorldY(_centerLat, worldSize);
+    final double cx = _lngToWorldX(cLng, worldSize);
+    final double cy = _latToWorldY(cLat, worldSize);
     final double px = _lngToWorldX(lng, worldSize);
     final double py = _latToWorldY(lat, worldSize);
     return Offset(
@@ -269,13 +307,13 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
   }
 
   void _handleScaleStart(ScaleStartDetails details) {
-    if (!widget.interactive) return;
+    if (!widget.interactive || _centerLat == null || _centerLng == null) return;
     _lastFocalPoint = details.localFocalPoint;
     _scaleStartZoom = _zoom;
   }
 
   void _handleScaleUpdate(ScaleUpdateDetails details) {
-    if (!widget.interactive) return;
+    if (!widget.interactive || _centerLat == null || _centerLng == null) return;
     setState(() {
       _userPanned = true;
       if (details.scale != 1.0 && _scaleStartZoom != null) {
@@ -288,8 +326,8 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
         _lastFocalPoint = details.localFocalPoint;
 
         final double worldSize = 256.0 * math.pow(2.0, _zoom);
-        final double cx = _lngToWorldX(_centerLng, worldSize) - delta.dx;
-        final double cy = _latToWorldY(_centerLat, worldSize) - delta.dy;
+        final double cx = _lngToWorldX(_centerLng!, worldSize) - delta.dx;
+        final double cy = _latToWorldY(_centerLat!, worldSize) - delta.dy;
 
         _centerLng = _worldXToLng(cx, worldSize).clamp(-180.0, 180.0);
         _centerLat = _worldYToLat(cy, worldSize).clamp(-85.0, 85.0);
@@ -318,6 +356,72 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
       width: double.infinity,
       child: LayoutBuilder(
         builder: (context, constraints) {
+          if (_centerLat == null || _centerLng == null) {
+            return ClipRect(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _MapGridFallbackPainter(),
+                    ),
+                  ),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_isResolvingDeviceLocation) ...[
+                            const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Memuat koordinat perangkat...',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ] else ...[
+                            const Icon(
+                              Icons.location_off_outlined,
+                              size: 17,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Koordinat lokasi belum tersedia',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
           final Size size = Size(
             constraints.maxWidth.isFinite ? constraints.maxWidth : 360,
             constraints.maxHeight.isFinite ? constraints.maxHeight : widget.height,
@@ -566,6 +670,7 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
   }
 
   List<Widget> _buildOsmTiles(Size size) {
+    if (_centerLat == null || _centerLng == null) return const <Widget>[];
     final int tileZoom = _zoom.floor().clamp(3, 18);
     final double scale = math.pow(2.0, _zoom - tileZoom).toDouble();
     final double scaledTileSize = 256.0 * scale;
@@ -573,9 +678,9 @@ class _InteractiveRouteMapState extends State<InteractiveRouteMap> {
     final double worldSizeAtIntZoom = 256.0 * maxTileIndex;
 
     final double centerTileX =
-        _lngToWorldX(_centerLng, worldSizeAtIntZoom) / 256.0;
+        _lngToWorldX(_centerLng!, worldSizeAtIntZoom) / 256.0;
     final double centerTileY =
-        _latToWorldY(_centerLat, worldSizeAtIntZoom) / 256.0;
+        _latToWorldY(_centerLat!, worldSizeAtIntZoom) / 256.0;
 
     final double halfCols = (size.width / scaledTileSize) / 2.0 + 1.0;
     final double halfRows = (size.height / scaledTileSize) / 2.0 + 1.0;

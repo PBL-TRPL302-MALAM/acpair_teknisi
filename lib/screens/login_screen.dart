@@ -234,11 +234,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
       // 2. Jika status verifikasi 'ditolak', arahkan ke VerificationWaitingScreen (mode ditolak)
       if (statusVerifikasi == 'ditolak') {
+        final String rejectedToken = (sessionData['token'] ?? '').toString();
         OrderState().setPendingVerificationSession(
           id: techId,
           name: techName,
           phone: techPhone,
           pin: pin,
+          token: rejectedToken,
           statusVerifikasi: 'ditolak',
           catatanVerifikasi: catatanVerifikasi.isNotEmpty
               ? catatanVerifikasi
@@ -255,6 +257,7 @@ class _LoginScreenState extends State<LoginScreen> {
               nama: techName,
               noTelepon: techPhone,
               pin: pin,
+              token: rejectedToken,
               domisiliKota: domisiliKota,
               kompetensi: kompetensi,
               initialStatus: 'ditolak',

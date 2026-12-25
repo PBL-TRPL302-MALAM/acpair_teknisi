@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/order_data.dart';
 import '../services/api_service.dart';
@@ -29,8 +30,10 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
   XFile? _proofImage;
   String _selectedMethod = 'qris';
   String? _qrisImageUrl;
+  String? _qrisAuthToken;
   bool _isLoadingQris = true;
   bool _qrisLoadFailed = false;
+  String? _paymentErrorMessage;
 
   @override
   void initState() {
@@ -60,6 +63,24 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     return sum > 0 ? sum : _order.totalBiaya;
   }
 
+  bool _isS3Host(Uri uri) {
+    final String host = uri.host.toLowerCase();
+    return host.contains('amazonaws.com') || host.contains('.s3.');
+  }
+
+  bool _hasSignedUrlParams(Uri uri) {
+    return uri.queryParameters.keys.any((String k) {
+      final String lower = k.toLowerCase();
+      return lower.startsWith('x-amz-') ||
+          lower == 'signature' ||
+          lower == 'awsaccesskeyid';
+    });
+  }
+
+  bool _isRawUnsignedS3Url(Uri uri) {
+    return _isS3Host(uri) && !_hasSignedUrlParams(uri);
+  }
+
   String? _buildVersionedQrisUrl(String? rawUrl, String? updatedAt) {
     final String trimmedUrl = (rawUrl ?? '').trim();
     if (trimmedUrl.isEmpty) return null;
@@ -67,11 +88,21 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
     final String resolvedUrl = ApiConfig.resolveUrl(trimmedUrl);
     if (resolvedUrl.isEmpty) return null;
 
-    final String version = (updatedAt ?? '').trim();
-    if (version.isEmpty) return resolvedUrl;
-
     final Uri? parsed = Uri.tryParse(resolvedUrl);
     if (parsed == null) return resolvedUrl;
+
+    // Jangan pernah menggunakan URL S3 mentah tanpa signature karena akan 403.
+    if (_isRawUnsignedS3Url(parsed)) {
+      return null;
+    }
+
+    // Jangan ubah query string pada presigned S3 URL agar signature tidak rusak (403).
+    if (_isS3Host(parsed) || _hasSignedUrlParams(parsed)) {
+      return resolvedUrl;
+    }
+
+    final String version = (updatedAt ?? '').trim();
+    if (version.isEmpty) return resolvedUrl;
 
     return parsed.replace(
       queryParameters: <String, String>{
@@ -89,24 +120,56 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
       });
     }
 
+    final prefs = await SharedPreferences.getInstance();
+    final String token = (prefs.getString('token') ?? '').trim();
+
     final result = await ApiService.getQrisSettings();
     if (!mounted) return;
 
     if (result.success && result.data != null) {
-      final dynamic rawQrisUrl = result.data!['qris_url'];
-      final dynamic rawUpdatedAt = result.data!['updated_at'];
-      final String? versionedUrl = _buildVersionedQrisUrl(
-        rawQrisUrl?.toString(),
-        rawUpdatedAt?.toString(),
-      );
+      final Map<String, dynamic> data = result.data!;
+      final dynamic rawUpdatedAt = data['updated_at'];
+
+      final List<dynamic> candidates = <dynamic>[
+        data['qris_proxy_url'],
+        data['proxy_url'],
+        data['qris_image_url'],
+        data['qris_url'],
+        data['url'],
+      ];
+
+      String? safeUrl;
+      bool sawRawS3 = false;
+      for (final dynamic candidate in candidates) {
+        final String str = (candidate ?? '').toString().trim();
+        if (str.isEmpty) continue;
+        final String resolved = ApiConfig.resolveUrl(str);
+        final Uri? parsed = Uri.tryParse(resolved);
+        if (parsed != null && _isRawUnsignedS3Url(parsed)) {
+          sawRawS3 = true;
+          continue;
+        }
+        safeUrl = _buildVersionedQrisUrl(str, rawUpdatedAt?.toString());
+        if (safeUrl != null) break;
+      }
+
+      if (safeUrl == null && sawRawS3) {
+        // Fallback ke endpoint proxy backend agar tidak memuat URL S3 mentah (403).
+        safeUrl = _buildVersionedQrisUrl(
+          '${ApiConfig.apiBaseUrl}/settings/qris/image',
+          rawUpdatedAt?.toString(),
+        );
+      }
 
       setState(() {
-        _qrisImageUrl = versionedUrl;
+        _qrisAuthToken = token.isNotEmpty ? token : null;
+        _qrisImageUrl = safeUrl;
         _isLoadingQris = false;
-        _qrisLoadFailed = versionedUrl == null;
+        _qrisLoadFailed = safeUrl == null;
       });
     } else {
       setState(() {
+        _qrisAuthToken = token.isNotEmpty ? token : null;
         _qrisImageUrl = null;
         _isLoadingQris = false;
         _qrisLoadFailed = true;
@@ -261,6 +324,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
 
     setState(() {
       _isConfirmingPayment = true;
+      _paymentErrorMessage = null;
     });
 
     try {
@@ -312,6 +376,14 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
           ),
         );
       } else {
+        final String errorMsg = result.message.trim().isNotEmpty
+            ? result.message.trim()
+            : (result.statusCode == 422
+                ? 'Data pembayaran belum valid atau belum lengkap. Periksa kembali metode dan bukti pembayaran.'
+                : 'Gagal mengonfirmasi pembayaran.');
+        setState(() {
+          _paymentErrorMessage = errorMsg;
+        });
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -323,7 +395,7 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                   size: 18,
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text(result.message)),
+                Expanded(child: Text(errorMsg)),
               ],
             ),
             backgroundColor: AppColors.error,
@@ -848,8 +920,23 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
       return _buildQrisFallback();
     }
 
+    Map<String, String>? imageHeaders;
+    final Uri? parsedQris = Uri.tryParse(_qrisImageUrl!);
+    final Uri? parsedApi = Uri.tryParse(ApiConfig.getBaseUrl());
+    if (parsedQris != null &&
+        parsedApi != null &&
+        parsedQris.host == parsedApi.host &&
+        _qrisAuthToken != null &&
+        _qrisAuthToken!.isNotEmpty) {
+      imageHeaders = <String, String>{
+        'Authorization': 'Bearer $_qrisAuthToken',
+        'Accept': 'image/*, */*',
+      };
+    }
+
     return Image.network(
       _qrisImageUrl!,
+      headers: imageHeaders,
       height: 260,
       fit: BoxFit.contain,
       loadingBuilder: (context, child, loadingProgress) {
@@ -1200,6 +1287,39 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
                     ),
                   ),
                 ],
+              ),
+            ],
+            if (_paymentErrorMessage != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      color: AppColors.error,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _paymentErrorMessage!,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
             const SizedBox(height: 14),

@@ -272,6 +272,19 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
     }
   }
 
+  void _handleBackNavigation() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const TechnicianHomeScreen(),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -280,27 +293,22 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
         final OrderModel order = _order;
         final String techName = _orderState.technician.name;
 
-        return Scaffold(
-          backgroundColor: const Color(0xFFF8FAFC),
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-              onPressed: () {
-                if (Navigator.canPop(context)) {
-                  Navigator.pop(context);
-                } else {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const TechnicianHomeScreen(),
-                    ),
-                  );
-                }
-              },
-            ),
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            _handleBackNavigation();
+          },
+          child: Scaffold(
+            backgroundColor: const Color(0xFFF8FAFC),
+            appBar: AppBar(
+              backgroundColor: Colors.white,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+                onPressed: _handleBackNavigation,
+              ),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -462,6 +470,7 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
               ),
             ),
           ),
+        ),
         );
       },
     );
