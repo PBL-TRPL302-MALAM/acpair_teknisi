@@ -7,6 +7,7 @@ import '../services/location_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/interactive_route_map.dart';
 import 'service_execution_screen.dart';
+import 'technician_home_screen.dart';
 
 class NavigationToClientScreen extends StatefulWidget {
   final OrderModel? order;
@@ -121,13 +122,26 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
     }
   }
 
+  void _navigateToHome() {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const TechnicianHomeScreen()),
+      (route) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final double screenHeight = MediaQuery.of(context).size.height;
     final double? tLat = _resolvedTechLat;
     final double? tLng = _resolvedTechLng;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _navigateToHome();
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
       body: Stack(
         children: [
@@ -170,7 +184,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
                         color: AppColors.textPrimary,
                         size: 20,
                       ),
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: _navigateToHome,
                     ),
                   ),
                   const Spacer(),
@@ -582,6 +596,7 @@ class _NavigationToClientScreenState extends State<NavigationToClientScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

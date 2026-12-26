@@ -63,7 +63,13 @@ class _ServiceSuccessScreenState extends State<ServiceSuccessScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _returnToHome();
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -258,6 +264,7 @@ class _ServiceSuccessScreenState extends State<ServiceSuccessScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

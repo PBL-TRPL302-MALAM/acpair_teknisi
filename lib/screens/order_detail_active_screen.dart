@@ -273,16 +273,13 @@ class _OrderDetailActiveScreenState extends State<OrderDetailActiveScreen>
   }
 
   void _handleBackNavigation() {
-    if (Navigator.canPop(context)) {
-      Navigator.pop(context);
-    } else {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const TechnicianHomeScreen(),
-        ),
-      );
-    }
+    OrderState().selectedOrder = _order;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => const TechnicianHomeScreen(),
+      ),
+      (route) => false,
+    );
   }
 
   @override

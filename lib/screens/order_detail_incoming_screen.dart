@@ -7,6 +7,7 @@ import '../services/location_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/interactive_route_map.dart';
 import 'order_detail_active_screen.dart';
+import 'technician_home_screen.dart';
 
 typedef DetailPesananMasukScreen = OrderDetailIncomingScreen;
 
@@ -293,6 +294,13 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
     }
   }
 
+  void _navigateToHome() {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const TechnicianHomeScreen()),
+      (route) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -301,7 +309,13 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
         final OrderModel order = _order;
         final bool hasActiveOrder = _orderState.hasActiveOrder;
 
-        return Scaffold(
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            _navigateToHome();
+          },
+          child: Scaffold(
           backgroundColor: const Color(0xFFF8FAFC),
           appBar: AppBar(
             backgroundColor: Colors.white,
@@ -309,7 +323,7 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
             scrolledUnderElevation: 0,
             leading: IconButton(
               icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-              onPressed: () => Navigator.pop(context),
+              onPressed: _navigateToHome,
             ),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,6 +417,7 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
             ),
           ),
           bottomSheet: _buildBottomActionSheet(order, hasActiveOrder),
+          ),
         );
       },
     );
