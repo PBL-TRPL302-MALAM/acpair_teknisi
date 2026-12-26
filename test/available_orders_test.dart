@@ -62,6 +62,60 @@ void main() {
       expect(state.jumlahPesananMasuk, 1);
       expect(state.pesananTersedia.first.formattedDistanceKm(), '2.6 km');
       expect(state.pesananTersedia.first.formattedEta(), '±11 mnt');
+      expect(state.pesananTersedia.first.isScheduledOrder, false);
+      expect(
+        state.pesananTersedia.first.incomingStatusBadgeText,
+        'Pesanan Baru Masuk',
+      );
+    });
+
+    test('Scheduled order metadata is parsed and kept without client-side time filtering', () {
+      final state = OrderState();
+      state.clearTechnicianSession();
+      state.updateTechnicianSession(
+        id: 11,
+        name: 'Teknisi 2',
+        phone: '08123456780',
+        statusKetersediaan: 'online',
+        statusVerifikasi: 'disetujui',
+      );
+
+      state.applyAvailableOrders([
+        {
+          'id': 503,
+          'kode_order': 'ORD-503',
+          'status': 'dijadwalkan',
+          'is_scheduled': true,
+          'jadwal_servis': '2026-12-30 10:00:00',
+          'estimasi_waktu_rilis': '2026-12-30 09:00:00',
+          'nama_pelanggan': 'Budi',
+          'nama_layanan': 'Service AC',
+          'alamat_servis': 'Jl. Merdeka No. 1',
+        },
+        {
+          'id': 504,
+          'kode_order': 'ORD-504',
+          'status': 'menunggu_teknisi',
+          'badge_jadwal': 'Terjadwal Besok',
+          'estimasi_rilis': 'Rilis 30 mnt sebelum jadwal',
+          'nama_pelanggan': 'Rina',
+          'nama_layanan': 'Cuci AC',
+          'alamat_servis': 'Jl. Asia Afrika No. 2',
+        },
+      ]);
+
+      expect(state.pesananTersedia.length, 2);
+
+      final first = state.pesananTersedia[0];
+      expect(first.isScheduledOrder, true);
+      expect(first.incomingStatusBadgeText, 'Terjadwal');
+      expect(first.statusLabel, 'Terjadwal');
+      expect(first.releaseEstimate, isNotEmpty);
+
+      final second = state.pesananTersedia[1];
+      expect(second.isScheduledOrder, true);
+      expect(second.incomingStatusBadgeText, 'Terjadwal Besok');
+      expect(second.releaseEstimate, 'Rilis 30 mnt sebelum jadwal');
     });
   });
 }

@@ -15,8 +15,8 @@ void main() {
       expect(ApiService.normalizePhone('6281290441823'), '081290441823');
     });
 
-    test('baseUrl points to Railway production Laravel API', () {
-      expect(ApiService.baseUrl, 'https://acpair.up.railway.app/api');
+    test('baseUrl points to production Laravel API', () {
+      expect(ApiService.baseUrl, 'https://acpair.web.id/api');
     });
 
     test('hasActiveSession and clearSession manage SharedPreferences session', () async {

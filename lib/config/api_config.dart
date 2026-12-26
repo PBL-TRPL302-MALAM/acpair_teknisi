@@ -1,16 +1,16 @@
 /// Konfigurasi terpusat URL API & Backend `acpair_teknisi`.
 ///
-/// Default mengarah ke server production Railway:
-/// `https://acpair.up.railway.app` (endpoint API: `https://acpair.up.railway.app/api`).
+/// Default mengarah ke server production:
+/// `https://acpair.web.id` (endpoint API: `https://acpair.web.id/api`).
 ///
 /// Mendukung override per lingkungan melalui:
-/// - `--dart-define=BASE_URL=https://acpair.up.railway.app`
+/// - `--dart-define=BASE_URL=https://acpair.web.id`
 /// - `--dart-define=API_BASE_URL=...` (kompatibilitas mundur)
 class ApiConfig {
   ApiConfig._();
 
-  /// Base URL production Railway (tanpa akhiran `/api`).
-  static const String defaultBaseUrl = 'https://acpair.up.railway.app';
+  /// Base URL production (tanpa akhiran `/api`).
+  static const String defaultBaseUrl = 'https://acpair.web.id';
 
   static const String _envBaseUrl = String.fromEnvironment('BASE_URL');
   static const String _legacyEnvBaseUrl = String.fromEnvironment('API_BASE_URL');

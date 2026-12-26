@@ -6,49 +6,49 @@ void main() {
     test('normalizes BASE_URL override with trailing slash, /api, and http scheme', () {
       expect(
         ApiConfig.getBaseUrl(
-          overrideBaseUrl: 'https://acpair.up.railway.app/',
+          overrideBaseUrl: 'https://acpair.web.id/',
         ),
-        'https://acpair.up.railway.app',
+        'https://acpair.web.id',
       );
       expect(
         ApiConfig.getBaseUrl(
-          overrideBaseUrl: 'http://acpair.up.railway.app/api/',
+          overrideBaseUrl: 'http://acpair.web.id/api/',
         ),
-        'https://acpair.up.railway.app',
+        'https://acpair.web.id',
       );
     });
 
-    test('apiBaseUrl defaults to Railway production URL ending with /api', () {
+    test('apiBaseUrl defaults to production URL ending with /api', () {
       expect(
         ApiConfig.getBaseUrl(),
-        'https://acpair.up.railway.app',
+        'https://acpair.web.id',
       );
       expect(
         ApiConfig.apiBaseUrl,
-        'https://acpair.up.railway.app/api',
+        'https://acpair.web.id/api',
       );
     });
 
     test('resolveUrl normalizes relative paths, local hosts, and http URLs to HTTPS', () {
       expect(
         ApiConfig.resolveUrl('http://localhost:8000/storage/foto.jpg'),
-        'https://acpair.up.railway.app/storage/foto.jpg',
+        'https://acpair.web.id/storage/foto.jpg',
       );
       expect(
         ApiConfig.resolveUrl('http://10.0.2.2:8000/storage/foto.jpg'),
-        'https://acpair.up.railway.app/storage/foto.jpg',
+        'https://acpair.web.id/storage/foto.jpg',
       );
       expect(
         ApiConfig.resolveUrl('/storage/foto.jpg'),
-        'https://acpair.up.railway.app/storage/foto.jpg',
+        'https://acpair.web.id/storage/foto.jpg',
       );
       expect(
         ApiConfig.resolveUrl('storage/foto.jpg'),
-        'https://acpair.up.railway.app/storage/foto.jpg',
+        'https://acpair.web.id/storage/foto.jpg',
       );
       expect(
-        ApiConfig.resolveUrl('http://acpair.up.railway.app/storage/foto.jpg'),
-        'https://acpair.up.railway.app/storage/foto.jpg',
+        ApiConfig.resolveUrl('http://acpair.web.id/storage/foto.jpg'),
+        'https://acpair.web.id/storage/foto.jpg',
       );
     });
   });

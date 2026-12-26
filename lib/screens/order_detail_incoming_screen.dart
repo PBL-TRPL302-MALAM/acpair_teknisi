@@ -928,6 +928,25 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
                   ),
                 ),
               ),
+              if (order.isScheduledOrder)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    order.incomingStatusBadgeText,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFFB45309),
+                    ),
+                  ),
+                ),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 9,
@@ -1016,6 +1035,13 @@ class _OrderDetailIncomingScreenState extends State<OrderDetailIncomingScreen> {
                   value: order.time,
                   highlight: true,
                 ),
+                if (order.releaseEstimate.isNotEmpty) ...[
+                  const Divider(height: 16, color: AppColors.border),
+                  _buildSpecRow(
+                    label: 'Estimasi Waktu Rilis',
+                    value: order.releaseEstimate,
+                  ),
+                ],
               ],
             ),
           ),

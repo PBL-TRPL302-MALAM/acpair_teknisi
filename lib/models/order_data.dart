@@ -371,6 +371,9 @@ class OrderModel {
   final double? longitude;
   final List<ACUnitItem> units;
   final List<TemuanModel> temuanList;
+  final bool isScheduled;
+  final String scheduleBadge;
+  final String releaseEstimate;
   bool isAccepted;
 
   OrderModel({
@@ -407,6 +410,9 @@ class OrderModel {
     this.longitude,
     this.units = const [],
     this.temuanList = const [],
+    this.isScheduled = false,
+    this.scheduleBadge = '',
+    this.releaseEstimate = '',
     this.isAccepted = false,
   })  : biayaUtama = biayaUtama ?? totalBiaya,
         biayaFinal = biayaFinal ?? totalBiaya;
@@ -493,11 +499,34 @@ class OrderModel {
         m.contains('cod');
   }
 
+  bool get isScheduledOrder =>
+      isScheduled ||
+      normalizedStatus == 'dijadwalkan' ||
+      normalizedStatus == 'terjadwal' ||
+      normalizedStatus == 'scheduled' ||
+      scheduleBadge.isNotEmpty ||
+      releaseEstimate.isNotEmpty;
+
+  String get incomingStatusBadgeText {
+    if (scheduleBadge.isNotEmpty) return scheduleBadge;
+    if (isScheduledOrder) return 'Terjadwal';
+    if (normalizedStatus.isNotEmpty &&
+        normalizedStatus != 'menunggu_teknisi' &&
+        normalizedStatus != 'pending') {
+      return statusLabel;
+    }
+    return 'Pesanan Baru Masuk';
+  }
+
   String get statusLabel {
     switch (normalizedStatus) {
       case 'menunggu_teknisi':
       case 'pending':
         return 'Menunggu Teknisi';
+      case 'dijadwalkan':
+      case 'terjadwal':
+      case 'scheduled':
+        return 'Terjadwal';
       case 'diterima':
       case 'dikonfirmasi':
       case 'assigned':
@@ -586,6 +615,17 @@ class OrderModel {
     if (value is int) return value;
     if (value is num) return value.toInt();
     return int.tryParse(value.toString()) ?? fallback;
+  }
+
+  static bool _parseBool(dynamic value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value == null) return false;
+    final String normalized = value.toString().trim().toLowerCase();
+    return normalized == 'true' ||
+        normalized == '1' ||
+        normalized == 'ya' ||
+        normalized == 'yes';
   }
 
   static String formatRupiah(num amount) {
@@ -1040,6 +1080,54 @@ class OrderModel {
         .toString()
         .trim();
 
+    final String scheduleBadge = (_firstNonEmpty([
+              json['badge_jadwal'],
+              json['schedule_badge'],
+              json['label_jadwal'],
+              json['status_jadwal'],
+            ]) ??
+            '')
+        .toString()
+        .trim();
+
+    final dynamic rawReleaseEstimate = _firstNonEmpty([
+      json['estimasi_waktu_rilis'],
+      json['estimasi_rilis'],
+      json['waktu_rilis'],
+      json['release_estimate'],
+      json['release_at'],
+      json['released_at'],
+      json['rilis_pada'],
+    ]);
+    final String formattedRelease = rawReleaseEstimate != null
+        ? formatDateTimeDisplay(rawReleaseEstimate)
+        : '';
+    final String releaseEstimate =
+        formattedRelease == '-' ? '' : formattedRelease;
+
+    final String orderType = (_firstNonEmpty([
+              json['jenis_order'],
+              json['tipe_order'],
+              json['order_type'],
+            ]) ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+
+    final String statusLower = status.toLowerCase();
+    final bool isScheduled = _parseBool(
+          json['is_scheduled'] ?? json['terjadwal'] ?? json['is_terjadwal'],
+        ) ||
+        orderType == 'terjadwal' ||
+        orderType == 'scheduled' ||
+        orderType == 'dijadwalkan' ||
+        statusLower == 'dijadwalkan' ||
+        statusLower == 'terjadwal' ||
+        statusLower == 'scheduled' ||
+        scheduleBadge.isNotEmpty ||
+        releaseEstimate.isNotEmpty;
+
     return OrderModel(
       orderId: parsedOrderId,
       id: displayId,
@@ -1074,7 +1162,12 @@ class OrderModel {
       longitude: rawLng != null ? _parseDouble(rawLng) : null,
       units: units,
       temuanList: parsedTemuan,
-      isAccepted: status.toLowerCase() != 'menunggu_teknisi',
+      isScheduled: isScheduled,
+      scheduleBadge: scheduleBadge,
+      releaseEstimate: releaseEstimate,
+      isAccepted: statusLower != 'menunggu_teknisi' &&
+          statusLower != 'dijadwalkan' &&
+          statusLower != 'terjadwal',
     );
   }
 
