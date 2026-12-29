@@ -408,6 +408,32 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
                                   ),
                                 ),
 
+                                const SizedBox(height: 18),
+
+                                // Version & Credits
+                                Center(
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        'AcPair Mitra • Versi 1.0.0',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '© 2026 AcPair',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          fontSize: 10,
+                                          color: const Color(0xFFCBD5E1),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
                                 const SizedBox(height: 24),
                               ],
                             ),
@@ -2117,15 +2143,17 @@ class _EditProfileBottomSheetState extends State<_EditProfileBottomSheet> {
 
                 // Bottom Action Buttons
                 Container(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                   decoration: const BoxDecoration(
                     color: Colors.white,
                     border: Border(
                       top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
                     ),
                   ),
-                  child: Row(
-                    children: [
+                  child: SafeArea(
+                    top: false,
+                    child: Row(
+                      children: [
                       Expanded(
                         child: SizedBox(
                           height: 48,
@@ -2190,6 +2218,7 @@ class _EditProfileBottomSheetState extends State<_EditProfileBottomSheet> {
                         ),
                       ),
                     ],
+                  ),
                   ),
                 ),
               ],
@@ -2733,15 +2762,17 @@ class _ChangePinBottomSheetState extends State<_ChangePinBottomSheet> {
 
                 // Bottom Action Buttons
                 Container(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                   decoration: const BoxDecoration(
                     color: Colors.white,
                     border: Border(
                       top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
                     ),
                   ),
-                  child: Row(
-                    children: [
+                  child: SafeArea(
+                    top: false,
+                    child: Row(
+                      children: [
                       Expanded(
                         child: SizedBox(
                           height: 48,
@@ -2809,6 +2840,7 @@ class _ChangePinBottomSheetState extends State<_ChangePinBottomSheet> {
                         ),
                       ),
                     ],
+                  ),
                   ),
                 ),
               ],
