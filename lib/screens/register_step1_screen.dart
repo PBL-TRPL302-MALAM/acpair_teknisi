@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
 import '../models/technician_state.dart';
+import '../utils/phone_number_formatter.dart';
 import 'register_step2_screen.dart';
 
 class RegisterStep1Screen extends StatefulWidget {
@@ -37,7 +38,9 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: _state.data.fullName);
-    _phoneController = TextEditingController(text: _state.data.phone);
+    _phoneController = TextEditingController(
+      text: IndonesianPhoneNumberFormatter.format(_state.data.phone),
+    );
     _emailController = TextEditingController(text: _state.data.email);
     _domisiliController = TextEditingController(text: _state.data.domisiliKota);
     _pinController = TextEditingController(text: _state.data.pin);
@@ -59,7 +62,8 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
       }
       if (_phoneController.text.trim().isEmpty &&
           _state.data.phone.trim().isNotEmpty) {
-        _phoneController.text = _state.data.phone;
+        _phoneController.text =
+            IndonesianPhoneNumberFormatter.format(_state.data.phone);
       }
       if (_emailController.text.trim().isEmpty &&
           _state.data.email.trim().isNotEmpty) {
@@ -183,7 +187,8 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
   @override
   Widget build(BuildContext context) {
     final bool isNameFilled = _nameController.text.trim().length >= 3;
-    final bool isPhoneFilled = _phoneController.text.trim().length >= 8;
+    final bool isPhoneFilled =
+        IndonesianPhoneNumberFormatter.clean(_phoneController.text).length >= 8;
     final bool isEmailFilled =
         _emailRegex.hasMatch(_emailController.text.trim().toLowerCase());
     final bool isDomisiliFilled = _domisiliController.text.trim().length >= 4;
@@ -750,6 +755,9 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                     controller: _phoneController,
                     focusNode: _phoneFocusNode,
                     keyboardType: TextInputType.phone,
+                    inputFormatters: const [
+                      IndonesianPhoneNumberFormatter(),
+                    ],
                     textInputAction: TextInputAction.next,
                     onSubmitted: (_) {
                       FocusScope.of(context).requestFocus(_emailFocusNode);
@@ -761,7 +769,7 @@ class _RegisterStep1ScreenState extends State<RegisterStep1Screen> {
                       color: const Color(0xFF0F172A),
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Masukkan nomor WhatsApp aktif',
+                      hintText: '812-6616-7086',
                       hintStyle: GoogleFonts.plusJakartaSans(
                         color: const Color(0xFF94A3B8),
                         fontSize: 14,

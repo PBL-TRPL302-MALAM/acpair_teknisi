@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../models/order_data.dart';
 import '../models/technician_state.dart';
 import '../services/api_service.dart';
+import '../utils/phone_number_formatter.dart';
 import 'forgot_pin_screen.dart';
 import 'register_step1_screen.dart';
 import 'technician_home_screen.dart';
@@ -466,6 +467,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               focusNode: _phoneFocusNode,
                               enabled: !_isLoading,
                               keyboardType: TextInputType.phone,
+                              inputFormatters: const [
+                                IndonesianPhoneNumberFormatter(),
+                              ],
                               textInputAction: TextInputAction.next,
                               autofillHints: const [
                                 AutofillHints.telephoneNumberNational,
@@ -482,7 +486,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               cursorColor: AppColors.primary,
                               decoration: InputDecoration(
-                                hintText: '812-8823-9014',
+                                hintText: '812-6616-7086',
                                 hintStyle: GoogleFonts.plusJakartaSans(
                                   color: const Color(0xFF94A3B8),
                                   fontSize: 14.5,
