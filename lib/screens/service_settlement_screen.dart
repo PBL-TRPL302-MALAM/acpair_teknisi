@@ -752,19 +752,28 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Biaya Utama',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  color: AppColors.textSecondary,
+              Expanded(
+                child: Text(
+                  'Biaya Utama',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
-              Text(
-                OrderModel.formatRupiah(_biayaUtama),
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              const SizedBox(width: 12),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    OrderModel.formatRupiah(_biayaUtama),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -776,19 +785,28 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Biaya Tambahan Total',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  color: AppColors.textSecondary,
+              Expanded(
+                child: Text(
+                  'Biaya Tambahan Total',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
-              Text(
-                OrderModel.formatRupiah(_biayaTambahanTotal),
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              const SizedBox(width: 12),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    OrderModel.formatRupiah(_biayaTambahanTotal),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -798,42 +816,51 @@ class _ServiceSettlementScreenState extends State<ServiceSettlementScreen> {
           const Divider(height: 1, color: AppColors.border),
           const SizedBox(height: 14),
 
-          // 3. biaya_final
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'BIAYA FINAL (TOTAL TAGIHAN)',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textSecondary,
-                      letterSpacing: 0.4,
-                    ),
+          // 3. biaya_final (layout vertikal agar nominal jutaan tidak bertabrakan)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'BIAYA FINAL (TOTAL TAGIHAN)',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textSecondary,
+                    letterSpacing: 0.4,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Total yang harus dibayarkan pelanggan',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-              Text(
-                OrderModel.formatRupiah(_biayaFinal),
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  'Total tagihan yang diselesaikan dari pelanggan',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    OrderModel.formatRupiah(_biayaFinal),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
